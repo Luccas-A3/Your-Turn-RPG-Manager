@@ -15,6 +15,7 @@
   --white:        #ffffff;
 }
 
+
 html, body {
   height: 100%;
   font-family: 'Inter', sans-serif;
@@ -37,6 +38,30 @@ html, body {
   justify-content: space-between;
   padding: 0 28px;
 }
+.fantasy-btn {
+  position: relative;
+  padding: 12px 28px;
+  font-family: 'Inter', sans-serif;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: #f3c245;
+  background: linear-gradient(180deg, #7002b9 0%, #3c0074 100%);
+  border: 3px solid #c59b43;
+  border-radius: 6px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 224, 150, 0.35),
+    0 4px 14px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.fantasy-btn:hover {
+  transform: translateY(-1px);
+  border-color: #f0c96b;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 240, 190, 0.6),
+    0 0 18px rgba(212, 165, 66, 0.45);
+}
+
 .nav-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
 .nav-title {
   font-family: 'Cinzel', serif; font-size: 1rem; font-weight: 700;

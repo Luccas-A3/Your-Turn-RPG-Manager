@@ -4,7 +4,9 @@ import { useState, useEffect, FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
+import { NavbarWithSidebar} from "@/components/NavbarWithSidebar"
 import "@/styles/dashboard.css";
+
 
 interface SessionItem {
   id: string;
@@ -25,8 +27,18 @@ interface CampaignItem {
   name: string;
   system?: string | null;
   description?: string | null;
+  role?: "master" | "player";
   sessions?: SessionItem[];
   characters?: CharacterItem[];
+}
+
+interface InviteItem {
+  id: string;
+  campaignId: string;
+  campaignName: string;
+  campaignSystem?: string | null;
+  invitedByName?: string | null;
+  invitedByEmail?: string | null;
 }
 
 export function DashboardView() {
@@ -34,8 +46,10 @@ export function DashboardView() {
   const { data: sessionData, isPending: sessionLoading } = authClient.useSession();
 
   const [campaigns, setCampaigns] = useState<CampaignItem[]>([]);
+  const [invites, setInvites] = useState<InviteItem[]>([]);
   const [loadingCampaigns, setLoadingCampaigns] = useState(true);
   const [fetchError, setFetchError] = useState("");
+  const [respondingInviteId, setRespondingInviteId] = useState<string | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [campName, setCampName] = useState("");
@@ -45,26 +59,37 @@ export function DashboardView() {
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
-  if (!sessionLoading && !sessionData?.user) {
-    router.replace("/login");
-  }
-}, [sessionData, sessionLoading, router]);
+    if (!sessionLoading && !sessionData?.user) {
+      router.replace("/login");
+    }
+  }, [sessionData, sessionLoading, router]);
 
-  async function loadCampaigns() {
+  async function loadDashboardData() {
     setLoadingCampaigns(true);
     setFetchError("");
     try {
-      const res = await fetch("/api/campaigns", { cache: "no-store" });
-      if (res.status === 401) {
-        router.push("/login");
+      const [campRes, invRes] = await Promise.all([
+        fetch("/api/campaigns", { cache: "no-store" }),
+        fetch("/api/invites", { cache: "no-store" }),
+      ]);
+
+      if (campRes.status === 401 || invRes.status === 401) {
+        router.replace("/login");
         return;
       }
-      if (!res.ok) {
+
+      if (!campRes.ok) {
         setFetchError("Não foi possível carregar as campanhas.");
         return;
       }
-      const data = await res.json();
-      setCampaigns(Array.isArray(data) ? data : data.campaigns || []);
+
+      const campData = await campRes.json();
+      setCampaigns(Array.isArray(campData) ? campData : campData.campaigns || []);
+
+      if (invRes.ok) {
+        const invData = await invRes.json();
+        setInvites(invData.invites || []);
+      }
     } catch {
       setFetchError("Erro de conexão ao buscar campanhas.");
     } finally {
@@ -74,7 +99,7 @@ export function DashboardView() {
 
   useEffect(() => {
     if (sessionData?.user) {
-      loadCampaigns();
+      loadDashboardData();
     }
   }, [sessionData]);
 
@@ -123,7 +148,7 @@ export function DashboardView() {
       });
       if (res.ok) {
         fecharModal();
-        await loadCampaigns();
+        await loadDashboardData();
       }
     } finally {
       setCreating(false);
@@ -140,10 +165,25 @@ export function DashboardView() {
     }
   }
 
+  async function respondInvite(memberId: string, action: "accept" | "decline") {
+    setRespondingInviteId(memberId);
+    try {
+      const res = await fetch(`/api/invites/${memberId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (res.ok) {
+        await loadDashboardData();
+      }
+    } finally {
+      setRespondingInviteId(null);
+    }
+  }
+
   async function sair() {
     await authClient.signOut();
-    router.push("/login");
-    router.refresh();
+    window.location.assign("/login");
   }
 
   function getNextSession(sessions: SessionItem[] = []) {
@@ -159,77 +199,10 @@ export function DashboardView() {
 
   return (
     <>
-      <header className="navbar">
-        <Link href="/dashboard" className="nav-brand">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="26"
-            height="26"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="#F5A623"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect x="2" y="10" width="10" height="10" rx="2" />
-            <path d="M12 12h4a2 2 0 0 1 2 2v4" />
-            <path d="M8 2h8a2 2 0 0 1 2 2v4" />
-            <circle cx="7" cy="7" r="1" fill="#F5A623" stroke="none" />
-            <circle cx="7" cy="15" r="1" fill="#F5A623" stroke="none" />
-            <circle cx="15" cy="15" r="1" fill="#F5A623" stroke="none" />
-          </svg>
-          <span className="nav-title">Your Turn rpg</span>
-        </Link>
-
-        <div className="nav-right">
-          <svg
-            className="nav-icon"
-            xmlns="http://www.w3.org/2000/svg"
-            width="22"
-            height="22"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="#888"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <circle cx="12" cy="8" r="4" />
-            <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
-          </svg>
-          {sessionData?.user ? (
-            <span className="register-link" id="nav-username">
-              {displayName}
-            </span>
-          ) : (
-            <Link href="/login" className="register-link" id="nav-username">
-              Entrar
-            </Link>
-          )}
-          <span className="nav-sep">···</span>
-          <button className="btn-sair" type="button" onClick={sair}>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-              <polyline points="16 17 21 12 16 7" />
-              <line x1="21" y1="12" x2="9" y2="12" />
-            </svg>
-            Sair
-          </button>
-        </div>
-      </header>
+      <NavbarWithSidebar onAcceptedCampaignInvite={loadDashboardData} />
 
       <main className="content">
+        
         <div className="page-header">
           <h1 className="page-title">Minhas Campanhas</h1>
           <button className="btn-nova" type="button" onClick={abrirModal}>
@@ -290,6 +263,7 @@ export function DashboardView() {
               const sessions = c.sessions || [];
               const characters = c.characters || [];
               const nextSession = getNextSession(sessions);
+              const isMaster = (c.role || "master") === "master";
 
               return (
                 <div
@@ -299,35 +273,66 @@ export function DashboardView() {
                 >
                   <div className="camp-card-top">
                     <div>
-                      <h3 className="camp-name">{c.name}</h3>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "8px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <h3 className="camp-name">{c.name}</h3>
+                        <span
+                          style={{
+                            fontSize: "0.7rem",
+                            fontWeight: 600,
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            background: isMaster
+                              ? "rgba(245, 166, 35, 0.16)"
+                              : "rgba(124, 77, 255, 0.2)",
+                            color: isMaster ? "#F5A623" : "#b39ddb",
+                            border: `1px solid ${
+                              isMaster
+                                ? "rgba(245, 166, 35, 0.4)"
+                                : "rgba(124, 77, 255, 0.45)"
+                            }`,
+                          }}
+                        >
+                          {isMaster ? "Mestre" : "Player"}
+                        </span>
+                      </div>
                       <p className="camp-system">{c.system || ""}</p>
                     </div>
-                    <button
-                      type="button"
-                      className="camp-delete"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        deleteCampaign(c.id);
-                      }}
-                      title="Excluir"
-                    >
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        width="15"
-                        height="15"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
+
+                    {isMaster && (
+                      <button
+                        type="button"
+                        className="camp-delete"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteCampaign(c.id);
+                        }}
+                        title="Excluir"
                       >
-                        <polyline points="3 6 5 6 21 6" />
-                        <path d="M19 6l-1 14H6L5 6" />
-                        <path d="M10 11v6" />
-                        <path d="M14 11v6" />
-                      </svg>
-                    </button>
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <polyline points="3 6 5 6 21 6" />
+                          <path d="M19 6l-1 14H6L5 6" />
+                          <path d="M10 11v6" />
+                          <path d="M14 11v6" />
+                        </svg>
+                      </button>
+                    )}
                   </div>
 
                   <div className="camp-stats">

@@ -13,9 +13,20 @@ export async function GET(
   const { id } = await context.params;
 
   const { rows: camps } = await pool.query(
-    `SELECT id, name, system, description
-     FROM campaigns
-     WHERE id = $1 AND user_id = $2`,
+    `SELECT
+       c.id,
+       c.name,
+       c.system,
+       c.description,
+       CASE
+         WHEN c.user_id = $2 THEN 'master'
+         ELSE COALESCE(cm.role, 'player')
+       END AS role
+     FROM campaigns c
+     LEFT JOIN campaign_members cm
+       ON cm.campaign_id = c.id AND cm.user_id = $2
+     WHERE c.id = $1
+       AND (c.user_id = $2 OR (cm.user_id = $2 AND cm.status = 'accepted'))`,
     [id, user.id]
   );
 
@@ -67,7 +78,7 @@ export async function DELETE(
 
   if (!rowCount) {
     return NextResponse.json(
-      { error: "Campanha não encontrada" },
+      { error: "Campanha não encontrada ou sem permissão" },
       { status: 404 }
     );
   }

@@ -8,11 +8,28 @@ export async function GET() {
   }
 
   const { rows: campaigns } = await pool.query(
-    `SELECT id, name, system, description, created_at
-     FROM campaigns
-     WHERE user_id = $1
-     ORDER BY created_at DESC`,
+    `SELECT DISTINCT ON (c.id)
+       c.id,
+       c.name,
+       c.system,
+       c.description,
+       c.created_at,
+       CASE
+         WHEN c.user_id = $1 THEN 'master'
+         ELSE COALESCE(cm.role, 'player')
+       END AS role
+     FROM campaigns c
+     LEFT JOIN campaign_members cm
+       ON cm.campaign_id = c.id AND cm.user_id = $1
+     WHERE c.user_id = $1
+        OR (cm.user_id = $1 AND cm.status = 'accepted')
+     ORDER BY c.id, c.created_at DESC`,
     [user.id]
+  );
+
+  campaigns.sort(
+    (a, b) =>
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
   );
 
   if (campaigns.length === 0) {
@@ -86,8 +103,17 @@ export async function POST(req: Request) {
     [user.id, name, system || null, description || null]
   );
 
+  const created = rows[0];
+
+  await pool.query(
+    `INSERT INTO campaign_members (campaign_id, user_id, role, status, invited_by)
+     VALUES ($1, $2, 'master', 'accepted', $2)
+     ON CONFLICT (campaign_id, user_id) DO NOTHING`,
+    [created.id, user.id]
+  );
+
   return NextResponse.json(
-    { ...rows[0], characters: [], sessions: [] },
+    { ...created, role: "master", characters: [], sessions: [] },
     { status: 201 }
   );
 }

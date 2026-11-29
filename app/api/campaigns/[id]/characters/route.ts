@@ -13,12 +13,18 @@ export async function POST(
   const { id: campaignId } = await context.params;
 
   const { rows: camps } = await pool.query(
-    `SELECT id FROM campaigns WHERE id = $1 AND user_id = $2`,
+    `SELECT c.id
+     FROM campaigns c
+     LEFT JOIN campaign_members cm
+       ON cm.campaign_id = c.id AND cm.user_id = $2
+     WHERE c.id = $1
+       AND (c.user_id = $2 OR cm.status = 'accepted')`,
     [campaignId, user.id]
   );
+
   if (camps.length === 0) {
     return NextResponse.json(
-      { error: "Campanha não encontrada" },
+      { error: "Campanha não encontrada ou sem permissão" },
       { status: 404 }
     );
   }

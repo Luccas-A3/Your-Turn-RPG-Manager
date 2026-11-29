@@ -4,6 +4,8 @@ import { Suspense, useState, useEffect, useCallback, FormEvent } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
+import { NavbarWithSidebar} from "@/components/NavbarWithSidebar";
+import { UserAvatar } from "@/components/avatar";
 import "@/styles/campanha.css";
 
 interface CharacterItem {
@@ -20,24 +22,64 @@ interface SessionItem {
   notes?: string | null;
 }
 
+interface MemberItem {
+  id: string;
+  userId: string;
+  role: "master" | "player";
+  status: "pending" | "accepted" | "declined";
+  name?: string | null;
+  email: string;
+  image?: string | null;
+}
+
+interface SearchUserItem {
+  id: string;
+  name?: string | null;
+  email: string;
+  image?: string | null;
+  member_status?: "pending" | "accepted" | "declined" | null;
+}
+
 interface CampaignDetail {
   id: string;
   name: string;
   system?: string | null;
   description?: string | null;
+  role: "master" | "player";
   characters: CharacterItem[];
   sessions: SessionItem[];
+  
+}
+
+interface FriendOption {
+  id: string;
+  friendId: string;
+  name?: string | null;
+  email: string;
+  image?: string | null;
 }
 
 function CampaignContent() {
+  const [friends, setFriends] = useState<FriendOption[]>([]);
+  const [inviteMode, setInviteMode] = useState<"amigos" | "buscar">("amigos");
   const params = useParams<{ id: string }>();
   const campaignId = params?.id;
   const router = useRouter();
   const { data: sessionData } = authClient.useSession();
 
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null);
+  const [members, setMembers] = useState<MemberItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"personagens" | "sessoes">("personagens");
+  const [activeTab, setActiveTab] = useState<
+    "personagens" | "sessoes" | "jogadores"
+  >("personagens");
+
+  // Busca e convite de jogadores (Mestre)
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<SearchUserItem[]>([]);
+  const [searchingUsers, setSearchingUsers] = useState(false);
+  const [invitingUserId, setInvitingUserId] = useState<string | null>(null);
+  const [inviteFeedback, setInviteFeedback] = useState("");
 
   // Formulário personagem
   const [charName, setCharName] = useState("");
@@ -54,25 +96,43 @@ function CampaignContent() {
   const [editDate, setEditDate] = useState("");
   const [editNotes, setEditNotes] = useState("");
 
+  const isMaster = campaign?.role === "master";
+
   const loadCampaign = useCallback(async () => {
     if (!campaignId) return;
     setLoading(true);
     try {
-      const res = await fetch(`/api/campaigns/${campaignId}`, { cache: "no-store" });
-      if (res.status === 401) {
-        router.push("/login");
+      const [campRes, membersRes, friendsRes] = await Promise.all([
+        fetch(`/api/campaigns/${campaignId}`, { cache: "no-store" }),
+        fetch(`/api/campaigns/${campaignId}/members`, { cache: "no-store" }),
+        fetch("/api/friends", { cache: "no-store" }),
+      ]);
+
+      if (campRes.status === 401 || membersRes.status === 401) {
+        router.replace("/login");
         return;
       }
-      if (!res.ok) {
-        router.push("/dashboard");
+      if (!campRes.ok) {
+        router.replace("/dashboard");
         return;
       }
-      const data = await res.json();
+
+      const data = await campRes.json();
       setCampaign({
         ...data,
+        role: data.role === "master" ? "master" : "player",
         characters: data.characters || [],
         sessions: data.sessions || [],
       });
+
+      if (membersRes.ok) {
+        const mData = await membersRes.json();
+        setMembers(mData.members || []);
+      }
+      if (friendsRes.ok) {
+        const fData = await friendsRes.json();
+        setFriends(fData.friends || []);
+      }
     } finally {
       setLoading(false);
     }
@@ -91,6 +151,71 @@ function CampaignContent() {
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [editingSessionId]);
+
+  useEffect(() => {
+    if (!isMaster || !campaignId) return;
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      setSearchResults([]);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setSearchingUsers(true);
+      try {
+        const res = await fetch(
+          `/api/users/search?q=${encodeURIComponent(trimmed)}&campaignId=${encodeURIComponent(campaignId)}`,
+          { cache: "no-store" }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          setSearchResults(data.users || []);
+        }
+      } finally {
+        setSearchingUsers(false);
+      }
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, isMaster, campaignId]);
+
+  async function convidarUsuario(targetUserId: string) {
+    if (!campaignId) return;
+    setInvitingUserId(targetUserId);
+    setInviteFeedback("");
+    try {
+      const res = await fetch(`/api/campaigns/${campaignId}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetUserId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setInviteFeedback(data.error || "Não foi possível enviar o convite.");
+        return;
+      }
+      setInviteFeedback("Convite enviado!");
+      setSearchResults((prev) =>
+        prev.map((u) =>
+          u.id === targetUserId ? { ...u, member_status: "pending" } : u
+        )
+      );
+      await loadCampaign();
+    } finally {
+      setInvitingUserId(null);
+    }
+  }
+
+  async function removerMembro(memberId: string) {
+    if (!campaignId) return;
+    const res = await fetch(
+      `/api/campaigns/${campaignId}/members/${memberId}`,
+      { method: "DELETE" }
+    );
+    if (res.ok) {
+      setMembers((prev) => prev.filter((m) => m.id !== memberId));
+    }
+  }
 
   async function adicionarPersonagem(e: FormEvent) {
     e.preventDefault();
@@ -138,7 +263,7 @@ function CampaignContent() {
 
   async function adicionarSessao(e: FormEvent) {
     e.preventDefault();
-    if (!campaignId) return;
+    if (!campaignId || !isMaster) return;
 
     const res = await fetch(`/api/campaigns/${campaignId}/sessions`, {
       method: "POST",
@@ -157,7 +282,7 @@ function CampaignContent() {
   }
 
   async function deletarSessao(sessionId: string) {
-    if (!campaignId) return;
+    if (!campaignId || !isMaster) return;
     const res = await fetch(
       `/api/campaigns/${campaignId}/sessions/${sessionId}`,
       { method: "DELETE" }
@@ -188,7 +313,7 @@ function CampaignContent() {
 
   async function salvarEdicao(e: FormEvent) {
     e.preventDefault();
-    if (!campaignId || !editingSessionId) return;
+    if (!campaignId || !editingSessionId || !isMaster) return;
 
     const res = await fetch(
       `/api/campaigns/${campaignId}/sessions/${editingSessionId}`,
@@ -210,8 +335,7 @@ function CampaignContent() {
 
   async function sair() {
     await authClient.signOut();
-    router.push("/login");
-    router.refresh();
+    window.location.assign("/login");
   }
 
   const username =
@@ -219,72 +343,8 @@ function CampaignContent() {
 
   return (
     <>
-      {/* ── NAVBAR ── */}
-      <header className="navbar">
-        <Link href="/dashboard" className="nav-brand">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="26"
-            height="26"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="#F5A623"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect x="2" y="10" width="10" height="10" rx="2" />
-            <path d="M12 12h4a2 2 0 0 1 2 2v4" />
-            <path d="M8 2h8a2 2 0 0 1 2 2v4" />
-            <circle cx="7" cy="7" r="1" fill="#F5A623" stroke="none" />
-            <circle cx="7" cy="15" r="1" fill="#F5A623" stroke="none" />
-            <circle cx="15" cy="15" r="1" fill="#F5A623" stroke="none" />
-          </svg>
-          <span className="nav-title">Your Turn rpg</span>
-        </Link>
+      <NavbarWithSidebar onAcceptedCampaignInvite={loadCampaign} />
 
-        <div className="nav-right">
-          <svg
-            className="nav-icon"
-            xmlns="http://www.w3.org/2000/svg"
-            width="22"
-            height="22"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="#888"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <circle cx="12" cy="8" r="4" />
-            <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
-          </svg>
-          <span className="nav-username" id="nav-username">
-            {username}
-          </span>
-          <span className="nav-sep">···</span>
-          <button className="btn-sair" type="button" onClick={sair}>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-              <polyline points="16 17 21 12 16 7" />
-              <line x1="21" y1="12" x2="9" y2="12" />
-            </svg>
-            Sair
-          </button>
-        </div>
-      </header>
-
-      {/* ── CONTEÚDO ── */}
       <main className="content">
         <Link href="/dashboard" className="btn-voltar">
           <svg
@@ -306,9 +366,39 @@ function CampaignContent() {
 
         {/* Banner da campanha */}
         <div className="camp-banner">
-          <h1 className="camp-name" id="camp-name-display">
-            {loading ? "Carregando..." : campaign?.name || "—"}
-          </h1>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "10px",
+              flexWrap: "wrap",
+            }}
+          >
+            <h1 className="camp-name" id="camp-name-display">
+              {loading ? "Carregando..." : campaign?.name || "—"}
+            </h1>
+            {campaign && (
+              <span
+                style={{
+                  fontSize: "0.75rem",
+                  fontWeight: 600,
+                  padding: "3px 10px",
+                  borderRadius: "999px",
+                  background: isMaster
+                    ? "rgba(245, 166, 35, 0.16)"
+                    : "rgba(124, 77, 255, 0.2)",
+                  color: isMaster ? "#F5A623" : "#b39ddb",
+                  border: `1px solid ${
+                    isMaster
+                      ? "rgba(245, 166, 35, 0.4)"
+                      : "rgba(124, 77, 255, 0.45)"
+                  }`,
+                }}
+              >
+                {isMaster ? "Mestre" : "Player"}
+              </span>
+            )}
+          </div>
           <p className="camp-system" id="camp-system-display">
             {campaign?.system || ""}
           </p>
@@ -332,6 +422,13 @@ function CampaignContent() {
             onClick={() => setActiveTab("sessoes")}
           >
             Sessões
+          </button>
+          <button
+            type="button"
+            className={`tab ${activeTab === "jogadores" ? "active" : ""}`}
+            onClick={() => setActiveTab("jogadores")}
+          >
+            Jogadores
           </button>
         </div>
 
@@ -403,29 +500,31 @@ function CampaignContent() {
                   </p>
                   <p className="item-sub2">Jogador: {c.player || ""}</p>
                 </div>
-                <button
-                  type="button"
-                  className="item-delete"
-                  onClick={() => deletarPersonagem(c.id)}
-                  title="Excluir"
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                {isMaster && (
+                  <button
+                    type="button"
+                    className="item-delete"
+                    onClick={() => deletarPersonagem(c.id)}
+                    title="Excluir"
                   >
-                    <polyline points="3 6 5 6 21 6" />
-                    <path d="M19 6l-1 14H6L5 6" />
-                    <path d="M10 11v6" />
-                    <path d="M14 11v6" />
-                  </svg>
-                </button>
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <polyline points="3 6 5 6 21 6" />
+                      <path d="M19 6l-1 14H6L5 6" />
+                      <path d="M10 11v6" />
+                      <path d="M14 11v6" />
+                    </svg>
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -436,39 +535,41 @@ function CampaignContent() {
           className={`tab-panel ${activeTab === "sessoes" ? "" : "hidden"}`}
           id="panel-sessoes"
         >
-          <form className="section-card" onSubmit={adicionarSessao}>
-            <h2 className="section-title">Adicionar Sessão</h2>
-            <input
-              id="sess-date"
-              type="date"
-              value={sessDate}
-              onChange={(e) => setSessDate(e.target.value)}
-            />
-            <textarea
-              id="sess-notes"
-              placeholder="Notas da sessão"
-              rows={5}
-              value={sessNotes}
-              onChange={(e) => setSessNotes(e.target.value)}
-            />
-            <button className="btn-add" type="submit">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-              Adicionar Sessão
-            </button>
-          </form>
+          {isMaster && (
+            <form className="section-card" onSubmit={adicionarSessao}>
+              <h2 className="section-title">Adicionar Sessão</h2>
+              <input
+                id="sess-date"
+                type="date"
+                value={sessDate}
+                onChange={(e) => setSessDate(e.target.value)}
+              />
+              <textarea
+                id="sess-notes"
+                placeholder="Notas da sessão"
+                rows={5}
+                value={sessNotes}
+                onChange={(e) => setSessNotes(e.target.value)}
+              />
+              <button className="btn-add" type="submit">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+                Adicionar Sessão
+              </button>
+            </form>
+          )}
 
           <div id="sess-list">
             {(campaign?.sessions || []).map((s, i) => {
@@ -487,115 +588,521 @@ function CampaignContent() {
                     </p>
                     <p className="item-notes">{s.notes || ""}</p>
                   </div>
-                  <div className="item-actions">
-                    <button
-                      type="button"
-                      className="item-edit"
-                      onClick={() => abrirEditModal(s)}
-                      title="Editar"
-                    >
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        width="15"
-                        height="15"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
+                  {isMaster && (
+                    <div className="item-actions">
+                      <button
+                        type="button"
+                        className="item-edit"
+                        onClick={() => abrirEditModal(s)}
+                        title="Editar"
                       >
-                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      className="item-delete"
-                      onClick={() => deletarSessao(s.id)}
-                      title="Excluir"
-                    >
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        width="15"
-                        height="15"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="item-delete"
+                        onClick={() => deletarSessao(s.id)}
+                        title="Excluir"
                       >
-                        <polyline points="3 6 5 6 21 6" />
-                        <path d="M19 6l-1 14H6L5 6" />
-                        <path d="M10 11v6" />
-                        <path d="M14 11v6" />
-                      </svg>
-                    </button>
-                  </div>
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <polyline points="3 6 5 6 21 6" />
+                          <path d="M19 6l-1 14H6L5 6" />
+                          <path d="M10 11v6" />
+                          <path d="M14 11v6" />
+                        </svg>
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
           </div>
         </div>
+
+        {/* ── ABA JOGADORES / CONVITES ── */}
+        <div
+          className={`tab-panel ${activeTab === "jogadores" ? "" : "hidden"}`}
+          id="panel-jogadores"
+        >
+          <div
+  className={`tab-panel ${activeTab === "jogadores" ? "" : "hidden"}`}
+  id="panel-jogadores"
+>
+  {isMaster && (
+    <div className="section-card">
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          flexWrap: "wrap",
+          marginBottom: "14px",
+        }}
+      >
+        <h2 className="section-title" style={{ marginBottom: 0 }}>
+          Convidar Jogador
+        </h2>
+
+        <div style={{ display: "flex", gap: "8px" }}>
+          <button
+            type="button"
+            onClick={() => {
+              setInviteMode("amigos");
+              setInviteFeedback("");
+            }}
+            style={{
+              padding: "6px 12px",
+              borderRadius: "8px",
+              border: "1px solid #333",
+              fontSize: "0.82rem",
+              fontWeight: 600,
+              cursor: "pointer",
+              background: inviteMode === "amigos" ? "#7c4dff" : "#161616",
+              color: inviteMode === "amigos" ? "#fff" : "#aaa",
+            }}
+          >
+            Amigos ({friends.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setInviteMode("buscar");
+              setInviteFeedback("");
+            }}
+            style={{
+              padding: "6px 12px",
+              borderRadius: "8px",
+              border: "1px solid #333",
+              fontSize: "0.82rem",
+              fontWeight: 600,
+              cursor: "pointer",
+              background: inviteMode === "buscar" ? "#7c4dff" : "#161616",
+              color: inviteMode === "buscar" ? "#fff" : "#aaa",
+            }}
+          >
+            Pesquisar usuário
+          </button>
+        </div>
+      </div>
+
+      {inviteFeedback && (
+        <p
+          style={{
+            fontSize: "0.85rem",
+            color: "#F5A623",
+            marginBottom: "10px",
+          }}
+        >
+          {inviteFeedback}
+        </p>
+      )}
+
+      {/* Sub-aba: Amigos */}
+      {inviteMode === "amigos" && (
+        <div>
+          {friends.length === 0 ? (
+            <p style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>
+              Você ainda não tem amigos adicionados. Abra o menu no canto superior
+              esquerdo para buscar e adicionar amigos.
+            </p>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {friends.map((friend) => {
+                const existingMember = members.find(
+                  (m) => m.userId === friend.friendId
+                );
+                const isAccepted = existingMember?.status === "accepted";
+                const isPending = existingMember?.status === "pending";
+
+                return (
+                  <div
+                    key={friend.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                      padding: "10px 12px",
+                      borderRadius: "10px",
+                      background: "#161616",
+                      border: "1px solid #2e2e2e",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                        <UserAvatar
+                          name={friend.name}
+                          email={friend.email}
+                          image={friend.image}
+                          size={36}
+                        />
+                        <div>
+                          <div style={{ fontWeight: 600, color: "#fff" }}>
+                            {friend.name || "Sem nome"}
+                          </div>
+                          <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                            {friend.email}
+                          </div>
+                        </div>
+                      </div>
+
+                    {isAccepted ? (
+                      <span
+                        style={{
+                          fontSize: "0.78rem",
+                          color: "#81c784",
+                          fontWeight: 600,
+                        }}
+                      >
+                        Na campanha
+                      </span>
+                    ) : isPending ? (
+                      <span
+                        style={{
+                          fontSize: "0.78rem",
+                          color: "#F5A623",
+                          fontWeight: 600,
+                        }}
+                      >
+                        Convite pendente
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-add"
+                        style={{ marginTop: 0 }}
+                        disabled={invitingUserId === friend.friendId}
+                        onClick={() => convidarUsuario(friend.friendId)}
+                      >
+                        {invitingUserId === friend.friendId
+                          ? "Convidando..."
+                          : "Convidar"}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Sub-aba: Pesquisar usuário */}
+      {inviteMode === "buscar" && (
+        <div>
+          <input
+            type="text"
+            placeholder="Pesquisar usuário por nome ou e-mail..."
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setInviteFeedback("");
+            }}
+          />
+
+          {searchingUsers && (
+            <p
+              style={{
+                fontSize: "0.82rem",
+                color: "var(--text-muted)",
+                marginTop: "8px",
+              }}
+            >
+              Buscando usuários...
+            </p>
+          )}
+
+          {!searchingUsers && searchResults.length > 0 && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+                marginTop: "12px",
+              }}
+            >
+              {searchResults.map((u) => {
+                const existingMember = members.find((m) => m.userId === u.id);
+                const alreadyActive =
+                  u.member_status === "accepted" ||
+                  existingMember?.status === "accepted";
+                const alreadyPending =
+                  u.member_status === "pending" ||
+                  existingMember?.status === "pending";
+
+                return (
+                  <div
+                    key={u.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                      padding: "10px 12px",
+                      borderRadius: "10px",
+                      background: "#161616",
+                      border: "1px solid #2e2e2e",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                        <UserAvatar name={u.name} email={u.email} image={u.image} size={36} />
+                        <div>
+                          <div style={{ fontWeight: 600, color: "#fff" }}>
+                            {u.name || "Sem nome"}
+                          </div>
+                          <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                            {u.email}
+                          </div>
+                        </div>
+                      </div>
+
+                    {alreadyActive ? (
+                      <span
+                        style={{
+                          fontSize: "0.78rem",
+                          color: "#81c784",
+                          fontWeight: 600,
+                        }}
+                      >
+                        Na campanha
+                      </span>
+                    ) : alreadyPending ? (
+                      <span
+                        style={{
+                          fontSize: "0.78rem",
+                          color: "#F5A623",
+                          fontWeight: 600,
+                        }}
+                      >
+                        Convite pendente
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-add"
+                        style={{ marginTop: 0 }}
+                        disabled={invitingUserId === u.id}
+                        onClick={() => convidarUsuario(u.id)}
+                      >
+                        {invitingUserId === u.id
+                          ? "Convidando..."
+                          : "Convidar"}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )}
+
+  {/* Lista de membros e convites da campanha */}
+<div
+  style={{
+    display: "flex",
+    flexDirection: "column",
+    gap: "12px",
+    marginTop: "14px",
+  }}
+>
+  {members.map((m) => (
+    <div
+      key={m.id}
+      className="item-card"
+      style={{
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: "16px",
+        padding: "14px 18px",
+        marginBottom: 0,
+      }}
+    >
+      <div
+        className="item-info"
+        style={{
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: "16px",
+          textAlign: "left",
+          minWidth: 0,
+          flex: 1,
+        }}
+      >
+        <UserAvatar
+          name={m.name}
+          email={m.email}
+          image={m.image}
+          size={54}
+        />
+        <div style={{ minWidth: 0 }}>
+          <h3
+            className="item-title"
+            style={{
+              fontSize: "1.02rem",
+              lineHeight: 1.3,
+              marginBottom: "3px",
+            }}
+          >
+            {m.name || m.email}{" "}
+            <span
+              style={{
+                fontSize: "0.78rem",
+                fontWeight: 600,
+                marginLeft: "6px",
+                color: m.role === "master" ? "#F5A623" : "#b39ddb",
+              }}
+            >
+              ({m.role === "master" ? "Mestre" : "Player"})
+            </span>
+          </h3>
+          <p
+            className="item-sub"
+            style={{
+              fontSize: "0.9rem",
+              lineHeight: 1.35,
+              marginBottom: "2px",
+            }}
+          >
+            {m.email}
+          </p>
+          <p
+            className="item-sub2"
+            style={{
+              fontSize: "0.86rem",
+              lineHeight: 1.35,
+            }}
+          >
+            Status:{" "}
+            {m.status === "accepted"
+              ? "Aceito"
+              : m.status === "pending"
+                ? "Convite pendente"
+                : "Recusado"}
+          </p>
+        </div>
+      </div>
+
+      {isMaster && m.role !== "master" && (
+        <button
+          type="button"
+          className="item-delete"
+          onClick={() => removerMembro(m.id)}
+          title="Remover jogador ou cancelar convite"
+          style={{ flexShrink: 0 }}
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <polyline points="3 6 5 6 21 6" />
+            <path d="M19 6l-1 14H6L5 6" />
+            <path d="M10 11v6" />
+            <path d="M14 11v6" />
+          </svg>
+        </button>
+      )}
+    </div>
+  ))}
+</div>
+</div>
+          
+        </div>
       </main>
 
       {/* Modal editar sessão */}
-      <div
-        className={`modal-overlay ${editingSessionId ? "active" : ""}`}
-        id="edit-modal-overlay"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) fecharEditModal();
-        }}
-      >
-        <div className="modal">
-          <div className="modal-header">
-            <h2 className="modal-title">Editar Sessão</h2>
-            <button
-              className="modal-close"
-              type="button"
-              onClick={fecharEditModal}
-            >
-              &times;
-            </button>
-          </div>
-          <form onSubmit={salvarEdicao}>
-            <div className="modal-body">
-              <div className="field">
-                <label htmlFor="edit-date">Data</label>
-                <input
-                  id="edit-date"
-                  type="date"
-                  value={editDate}
-                  onChange={(e) => setEditDate(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="edit-notes">Notas</label>
-                <textarea
-                  id="edit-notes"
-                  rows={5}
-                  placeholder="Notas da sessão"
-                  value={editNotes}
-                  onChange={(e) => setEditNotes(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="modal-footer">
-              <button className="btn-criar" type="submit">
-                Salvar
-              </button>
+      {isMaster && (
+        <div
+          className={`modal-overlay ${editingSessionId ? "active" : ""}`}
+          id="edit-modal-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) fecharEditModal();
+          }}
+        >
+          <div className="modal">
+            <div className="modal-header">
+              <h2 className="modal-title">Editar Sessão</h2>
               <button
-                className="btn-cancelar"
+                className="modal-close"
                 type="button"
                 onClick={fecharEditModal}
               >
-                Cancelar
+                &times;
               </button>
             </div>
-          </form>
+            <form onSubmit={salvarEdicao}>
+              <div className="modal-body">
+                <div className="field">
+                  <label htmlFor="edit-date">Data</label>
+                  <input
+                    id="edit-date"
+                    type="date"
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="edit-notes">Notas</label>
+                  <textarea
+                    id="edit-notes"
+                    rows={5}
+                    placeholder="Notas da sessão"
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button className="btn-criar" type="submit">
+                  Salvar
+                </button>
+                <button
+                  className="btn-cancelar"
+                  type="button"
+                  onClick={fecharEditModal}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 }
