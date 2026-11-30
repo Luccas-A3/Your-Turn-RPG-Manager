@@ -1,0 +1,265 @@
+.dash-wrapper {
+  min-height: 100vh;
+  width: 100%;
+  background-color: #262528;
+  background-image: url("/images/rune-background.png");
+  background-repeat: repeat;
+  background-size: 520px auto;
+  color: #ffffff;
+  padding-bottom: 72px;
+}
+
+.dash-container {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 28px 24px 0;
+}
+
+/* ── SEÇÃO ACESSO RÁPIDO (CARROSSEL SOBREPOSTO) ── */
+.quick-access-section {
+  margin-bottom: 48px;
+}
+
+.quick-access-title {
+  font-family: var(--font-cinzel), "Cinzel", serif;
+  font-size: 1.55rem;
+  color: #f5a623;
+  margin-bottom: 20px;
+}
+
+.carousel-stage {
+  position: relative;
+  height: 330px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  user-select: none;
+}
+
+.carousel-card {
+  position: absolute;
+  width: min(440px, 78vw);
+  height: 295px;
+  border-radius: 22px;
+  overflow: hidden;
+  background-color: #17151c;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.65);
+  transition:
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.36s ease,
+    filter 0.36s ease;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 24px 26px;
+  text-decoration: none;
+  color: #ffffff;
+}
+
+.carousel-card:hover {
+   cursor: pointer;
+}
+
+/* Camadas de sobreposição estilo coverflow */
+.carousel-card.is-active {
+  z-index: 3;
+  transform: translateX(0) scale(1);
+  opacity: 1;
+  filter: brightness(1);
+}
+
+.carousel-card.is-prev {
+  z-index: 2;
+  transform: translateX(-54%) scale(0.84);
+  opacity: 0.72;
+  filter: brightness(0.65);
+  cursor: pointer;
+}
+
+.carousel-card.is-next {
+  z-index: 2;
+  transform: translateX(54%) scale(0.84);
+  opacity: 0.72;
+  filter: brightness(0.65);
+  cursor: pointer;
+}
+
+.carousel-card.is-hidden {
+  z-index: 1;
+  transform: translateX(0) scale(0.72);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Imagem de capa + overlay estilo Steam */
+.steam-card-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+}
+
+.steam-card-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    180deg,
+    rgba(16, 14, 22, 0.72) 0%,
+    rgba(24, 18, 38, 0.48) 45%,
+    rgba(12, 11, 16, 0.92) 100%
+  );
+}
+
+.steam-card-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: linear-gradient(135deg, #2d1e46 0%, #17151f 55%, #2b1d12 100%);
+}
+
+.carousel-card-top,
+.carousel-card-bottom {
+  position: relative;
+  z-index: 2;
+}
+
+.carousel-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.carousel-card-title {
+  font-family: var(--font-cinzel), "Cinzel", serif;
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1.22;
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75);
+}
+
+.carousel-cover-btn {
+  flex-shrink: 0;
+  background: rgba(20, 20, 24, 0.82);
+  border: 1px solid rgba(245, 166, 35, 0.5);
+  color: #f5a623;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+}
+
+.carousel-cover-btn:hover {
+  background: #f5a623;
+  color: #141414;
+}
+
+.carousel-card-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.92rem;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.carousel-meta-system {
+  font-weight: 600;
+  color: #f5a623;
+}
+
+.carousel-meta-role {
+  color: #d1c4e9;
+  font-size: 0.86rem;
+}
+
+.carousel-meta-stats {
+  margin-top: 2px;
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.carousel-nav-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(18, 18, 22, 0.85);
+  color: #f5a623;
+  font-size: 1.2rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.carousel-nav-btn.prev {
+  left: 8px;
+}
+
+.carousel-nav-btn.next {
+  right: 8px;
+}
+
+/* ── SEÇÃO LISTA DE CAMPANHAS (ORDEM DE CRIAÇÃO) ── */
+.campaigns-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.campaigns-list-title {
+  font-family: var(--font-cinzel), "Cinzel", serif;
+  font-size: 1.3rem;
+  color: #f5a623;
+}
+
+.campaigns-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 18px;
+}
+
+.campaign-grid-card {
+  position: relative;
+  height: 195px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #16151a;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 18px 20px;
+  text-decoration: none;
+  color: #fff;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.campaign-grid-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(245, 166, 35, 0.55);
+}
+
+@media (max-width: 720px) {
+  .carousel-card.is-prev {
+    transform: translateX(-28%) scale(0.84);
+  }
+  .carousel-card.is-next {
+    transform: translateX(28%) scale(0.84);
+  }
+}

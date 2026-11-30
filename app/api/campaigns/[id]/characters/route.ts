@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { pool, getSessionUser } from "@/lib/db";
+import { normalizeSheetData } from "@/lib/character-sheet";
 
 export async function POST(
   req: Request,
@@ -12,43 +13,65 @@ export async function POST(
 
   const { id: campaignId } = await context.params;
 
-  const { rows: camps } = await pool.query(
-    `SELECT c.id
-     FROM campaigns c
-     LEFT JOIN campaign_members cm
-       ON cm.campaign_id = c.id AND cm.user_id = $2
-     WHERE c.id = $1
-       AND (c.user_id = $2 OR cm.status = 'accepted')`,
+  const { rows: memberRows } = await pool.query<{ role: string }>(
+    `SELECT role
+     FROM campaign_members
+     WHERE campaign_id = $1 AND user_id = $2 AND status = 'accepted'`,
     [campaignId, user.id]
   );
 
-  if (camps.length === 0) {
+  if (memberRows.length === 0) {
     return NextResponse.json(
-      { error: "Campanha não encontrada ou sem permissão" },
-      { status: 404 }
+      { error: "Você não participa desta campanha." },
+      { status: 403 }
     );
   }
 
-  const body = await req.json();
-  const name = typeof body?.name === "string" ? body.name.trim() : "";
-  const player = typeof body?.player === "string" ? body.player.trim() : "";
-  const charClass =
-    typeof body?.charClass === "string" ? body.charClass.trim() : "";
-  const level = Math.min(20, Math.max(1, Number(body?.level) || 1));
+  try {
+    const body = await req.json();
+    const name = String(body?.name ?? "").trim();
+    if (!name) {
+      return NextResponse.json(
+        { error: "O nome do personagem é obrigatório." },
+        { status: 400 }
+      );
+    }
 
-  if (!name) {
+    const player = String(body?.player ?? "").trim() || null;
+    const charClass = String(body?.charClass ?? "").trim() || null;
+    const rawLevel = Number(body?.level);
+    const level = Number.isFinite(rawLevel)
+      ? Math.max(1, Math.min(20, Math.round(rawLevel)))
+      : 1;
+
+    const sheetData = normalizeSheetData(body?.sheetData);
+
+    const { rows } = await pool.query(
+      `INSERT INTO characters (campaign_id, name, player, char_class, level, sheet_data)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+       RETURNING id, name, player, char_class AS "charClass", level, sheet_data`,
+      [campaignId, name, player, charClass, level, JSON.stringify(sheetData)]
+    );
+
+    const created = rows[0];
     return NextResponse.json(
-      { error: "Nome do personagem é obrigatório" },
-      { status: 400 }
+      {
+        character: {
+          id: created.id,
+          name: created.name,
+          player: created.player,
+          charClass: created.charClass,
+          level: created.level,
+          sheetData: normalizeSheetData(created.sheet_data),
+        },
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    console.error("Erro em POST /api/campaigns/[id]/characters:", err);
+    return NextResponse.json(
+      { error: "Erro interno ao criar personagem." },
+      { status: 500 }
     );
   }
-
-  const { rows } = await pool.query(
-    `INSERT INTO characters (campaign_id, name, player, char_class, level)
-     VALUES ($1, $2, $3, $4, $5)
-     RETURNING id, name, player, char_class AS "charClass", level`,
-    [campaignId, name, player || null, charClass || null, level]
-  );
-
-  return NextResponse.json(rows[0], { status: 201 });
 }

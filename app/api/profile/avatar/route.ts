@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { put } from "@vercel/blob";
+import { del, put } from "@vercel/blob";
 import { pool, getSessionUser } from "@/lib/db";
+
 
 const ALLOWED_TYPES = new Map<string, string>([
   ["image/jpeg", "jpg"],
@@ -16,12 +17,27 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   }
 
-  const formData = await req.formData();
-  const entry = formData.get("file");
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    return NextResponse.json(
+      { error: "BLOB_READ_WRITE_TOKEN não configurado no ambiente." },
+      { status: 500 }
+    );
+  }
 
+  let formData: FormData;
+  try {
+    formData = await req.formData();
+  } catch {
+    return NextResponse.json(
+      { error: "Requisição inválida. Envie um FormData." },
+      { status: 400 }
+    );
+  }
+
+  const entry = formData.get("file");
   if (!(entry instanceof File)) {
     return NextResponse.json(
-      { error: "Envie um arquivo de imagem no campo 'file'." },
+      { error: "Envie uma imagem no campo 'file'." },
       { status: 400 }
     );
   }
@@ -29,22 +45,29 @@ export async function POST(req: Request) {
   const ext = ALLOWED_TYPES.get(entry.type);
   if (!ext) {
     return NextResponse.json(
-      { error: "Formato inválido. Use PNG, JPG ou WEBP." },
+      { error: "Formato inválido. Use JPG, PNG ou WEBP." },
       { status: 400 }
     );
   }
 
-  if (entry.size > MAX_BYTES) {
+  if (entry.size === 0 || entry.size > MAX_BYTES) {
     return NextResponse.json(
-      { error: "A imagem deve ter no máximo 2 MB." },
+      { error: "A imagem deve ter até 2 MB." },
       { status: 400 }
     );
   }
 
-  const filename = `avatars/${user.id}-${Date.now()}.${ext}`;
-  const blob = await put(filename, entry, {
+  const { rows: prevRows } = await pool.query<{ image: string | null }>(
+    `SELECT image FROM "user" WHERE id = $1`,
+    [user.id]
+  );
+  const previousImage = prevRows[0]?.image ?? null;
+
+  const pathname = `avatars/${user.id}-${Date.now()}.${ext}`;
+  const blob = await put(pathname, entry, {
     access: "public",
     contentType: entry.type,
+    addRandomSuffix: true,
   });
 
   await pool.query(
@@ -52,5 +75,14 @@ export async function POST(req: Request) {
     [blob.url, user.id]
   );
 
-  return NextResponse.json({ image: blob.url });
+  // Remove o arquivo antigo do Blob se ele pertencia ao Vercel Blob
+  if (previousImage && previousImage.includes(".blob.vercel-storage.com/")) {
+    try {
+      await del(previousImage);
+    } catch {
+      // Não falha o upload se a limpeza do arquivo anterior não puder ocorrer
+    }
+  }
+
+  return NextResponse.json({ image: blob.url }, { status: 200 });
 }

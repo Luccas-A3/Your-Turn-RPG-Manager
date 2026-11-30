@@ -65,7 +65,8 @@ export async function GET(
        cm.status,
        cm.created_at AS "createdAt",
        u.name,
-       u.email
+       u.email,
+       u.image
      FROM campaign_members cm
      JOIN "user" u ON u.id = cm.user_id
      WHERE cm.campaign_id = $1

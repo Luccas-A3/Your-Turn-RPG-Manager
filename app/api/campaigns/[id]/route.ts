@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { pool, getSessionUser } from "@/lib/db";
+import { normalizeSheetData } from "@/lib/character-sheet";
 
-export async function GET(
-  _req: Request,
+export async function PATCH(
+  req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getSessionUser();
@@ -10,54 +11,49 @@ export async function GET(
     return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   }
 
-  const { id } = await context.params;
+  const { id: campaignId } = await context.params;
 
-  const { rows: camps } = await pool.query(
-    `SELECT
-       c.id,
-       c.name,
-       c.system,
-       c.description,
-       CASE
-         WHEN c.user_id = $2 THEN 'master'
-         ELSE COALESCE(cm.role, 'player')
-       END AS role
-     FROM campaigns c
-     LEFT JOIN campaign_members cm
-       ON cm.campaign_id = c.id AND cm.user_id = $2
-     WHERE c.id = $1
-       AND (c.user_id = $2 OR (cm.user_id = $2 AND cm.status = 'accepted'))`,
-    [id, user.id]
+  const { rows: memberRows } = await pool.query<{ role: string }>(
+    `SELECT role FROM campaign_members
+     WHERE campaign_id = $1 AND user_id = $2 AND status = 'accepted'`,
+    [campaignId, user.id]
   );
 
-  if (camps.length === 0) {
+  if (memberRows[0]?.role !== "master") {
     return NextResponse.json(
-      { error: "Campanha não encontrada" },
+      { error: "Apenas o Mestre pode editar a campanha." },
+      { status: 403 }
+    );
+  }
+
+  const body = await req.json();
+  const name = String(body?.name ?? "").trim();
+  const system = String(body?.system ?? "").trim();
+  const description = String(body?.description ?? "").trim();
+
+  if (!name) {
+    return NextResponse.json(
+      { error: "O nome da campanha é obrigatório." },
+      { status: 400 }
+    );
+  }
+
+  const { rows } = await pool.query(
+    `UPDATE campaigns
+     SET name = $1, system = $2, description = $3
+     WHERE id = $4
+     RETURNING id, name, system, description`,
+    [name, system || null, description || null, campaignId]
+  );
+
+  if (rows.length === 0) {
+    return NextResponse.json(
+      { error: "Campanha não encontrada." },
       { status: 404 }
     );
   }
 
-  const { rows: characters } = await pool.query(
-    `SELECT id, name, player, char_class AS "charClass", level
-     FROM characters
-     WHERE campaign_id = $1
-     ORDER BY created_at ASC`,
-    [id]
-  );
-
-  const { rows: sessions } = await pool.query(
-    `SELECT id, to_char(date, 'YYYY-MM-DD') AS date, notes
-     FROM campaign_sessions
-     WHERE campaign_id = $1
-     ORDER BY date ASC NULLS LAST, created_at ASC`,
-    [id]
-  );
-
-  return NextResponse.json({
-    ...camps[0],
-    characters,
-    sessions,
-  });
+  return NextResponse.json({ campaign: rows[0] });
 }
 
 export async function DELETE(
@@ -69,19 +65,147 @@ export async function DELETE(
     return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   }
 
-  const { id } = await context.params;
+  const { id: campaignId } = await context.params;
 
-  const { rowCount } = await pool.query(
-    `DELETE FROM campaigns WHERE id = $1 AND user_id = $2`,
-    [id, user.id]
+  const { rows: memberRows } = await pool.query<{ role: string }>(
+    `SELECT role FROM campaign_members
+     WHERE campaign_id = $1 AND user_id = $2 AND status = 'accepted'`,
+    [campaignId, user.id]
   );
 
-  if (!rowCount) {
+  if (memberRows[0]?.role !== "master") {
     return NextResponse.json(
-      { error: "Campanha não encontrada ou sem permissão" },
-      { status: 404 }
+      { error: "Apenas o Mestre pode excluir a campanha." },
+      { status: 403 }
     );
   }
 
-  return NextResponse.json({ ok: true });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`DELETE FROM characters WHERE campaign_id = $1`, [
+      campaignId,
+    ]);
+    await client.query(`DELETE FROM campaign_sessions WHERE campaign_id = $1`, [
+      campaignId,
+    ]);
+    await client.query(`DELETE FROM campaign_members WHERE campaign_id = $1`, [
+      campaignId,
+    ]);
+    const { rowCount } = await client.query(
+      `DELETE FROM campaigns WHERE id = $1`,
+      [campaignId]
+    );
+    await client.query("COMMIT");
+
+    if (!rowCount) {
+      return NextResponse.json(
+        { error: "Campanha não encontrada." },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error("Erro ao excluir campanha:", err);
+    return NextResponse.json(
+      { error: "Erro ao excluir campanha." },
+      { status: 500 }
+    );
+  } finally {
+    client.release();
+  }
+}
+
+export async function GET(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+  }
+
+  const { id: campaignId } = await context.params;
+
+  try {
+    const { rows: memberRows } = await pool.query<{ role: string }>(
+      `SELECT role
+       FROM campaign_members
+       WHERE campaign_id = $1 AND user_id = $2 AND status = 'accepted'`,
+      [campaignId, user.id]
+    );
+
+    if (memberRows.length === 0) {
+      return NextResponse.json(
+        { error: "Campanha não encontrada ou sem permissão." },
+        { status: 404 }
+      );
+    }
+
+    const { rows: campRows } = await pool.query<{
+      id: string;
+      name: string;
+      system: string | null;
+      description: string | null;
+      cover_image: string | null;
+    }>(
+      `SELECT id, name, system, description, cover_image
+       FROM campaigns
+       WHERE id = $1`,
+      [campaignId]
+    );
+
+    if (campRows.length === 0) {
+      return NextResponse.json(
+        { error: "Campanha não encontrada." },
+        { status: 404 }
+      );
+    }
+
+const { rows: characters } = await pool.query(
+  `SELECT id, name, player, char_class AS "charClass", level, sheet_data, portrait_url AS "portraitUrl"
+   FROM characters
+   WHERE campaign_id = $1
+   ORDER BY created_at ASC`,
+  [campaignId]
+);
+
+    try {
+      await pool.query(
+        `UPDATE campaign_members
+         SET last_accessed_at = now()
+         WHERE campaign_id = $1 AND user_id = $2`,
+        [campaignId, user.id]
+      );
+    } catch {
+      // Não bloqueia o carregamento caso a coluna ainda não exista
+    }
+
+    const camp = campRows[0];
+    return NextResponse.json({
+      id: camp.id,
+      name: camp.name,
+      system: camp.system,
+      description: camp.description,
+      coverImage: camp.cover_image ?? null,
+      role: memberRows[0].role === "master" ? "master" : "player",
+      characters: characters.map((c) => ({
+      id: c.id,
+      name: c.name,
+      player: c.player,
+      charClass: c.charClass,
+      level: c.level,
+      portraitUrl: c.portraitUrl ?? null,
+      sheetData: normalizeSheetData(c.sheet_data),
+    })),
+    });
+  } catch (err) {
+    console.error("Erro em GET /api/campaigns/[id]:", err);
+    return NextResponse.json(
+      { error: "Erro interno ao carregar campanha." },
+      { status: 500 }
+    );
+  }
 }

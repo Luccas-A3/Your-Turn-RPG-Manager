@@ -3,18 +3,13 @@
 import { Suspense, useState, useEffect, useCallback, FormEvent } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { authClient } from "@/lib/auth-client";
-import { NavbarWithSidebar} from "@/components/NavbarWithSidebar";
+import { NavbarWithSidebar } from "@/components/NavbarWithSidebar";
 import { UserAvatar } from "@/components/avatar";
+import {
+  CharacterSheetModal,
+  CharacterRecord,
+} from "@/components/CharacterSheetModal";
 import "@/styles/campanha.css";
-
-interface CharacterItem {
-  id: string;
-  name: string;
-  player?: string | null;
-  charClass?: string | null;
-  level: number;
-}
 
 interface SessionItem {
   id: string;
@@ -46,9 +41,8 @@ interface CampaignDetail {
   system?: string | null;
   description?: string | null;
   role: "master" | "player";
-  characters: CharacterItem[];
+  characters: CharacterRecord[];
   sessions: SessionItem[];
-  
 }
 
 interface FriendOption {
@@ -65,13 +59,12 @@ function CampaignContent() {
   const params = useParams<{ id: string }>();
   const campaignId = params?.id;
   const router = useRouter();
-  const { data: sessionData } = authClient.useSession();
 
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null);
   const [members, setMembers] = useState<MemberItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<
-    "personagens" | "sessoes" | "jogadores"
+    "personagens" | "sessoes" | "jogadores" | "configuracoes"
   >("personagens");
 
   // Busca e convite de jogadores (Mestre)
@@ -81,11 +74,11 @@ function CampaignContent() {
   const [invitingUserId, setInvitingUserId] = useState<string | null>(null);
   const [inviteFeedback, setInviteFeedback] = useState("");
 
-  // Formulário personagem
-  const [charName, setCharName] = useState("");
-  const [charPlayer, setCharPlayer] = useState("");
-  const [charClass, setCharClass] = useState("");
-  const [charLevel, setCharLevel] = useState(1);
+  // Modal de Ficha de Personagem (D&D + Inventário + Arte)
+  const [charModalOpen, setCharModalOpen] = useState(false);
+  const [charModalMode, setCharModalMode] = useState<"create" | "edit">("create");
+  const [selectedCharacter, setSelectedCharacter] =
+    useState<CharacterRecord | null>(null);
 
   // Formulário sessão
   const [sessDate, setSessDate] = useState("");
@@ -95,6 +88,15 @@ function CampaignContent() {
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editDate, setEditDate] = useState("");
   const [editNotes, setEditNotes] = useState("");
+
+  // Configurações da campanha (Mestre)
+  const [editCampName, setEditCampName] = useState("");
+  const [editCampSystem, setEditCampSystem] = useState("");
+  const [editCampDescription, setEditCampDescription] = useState("");
+  const [savingCampaign, setSavingCampaign] = useState(false);
+  const [settingsFeedback, setSettingsFeedback] = useState("");
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingCampaign, setDeletingCampaign] = useState(false);
 
   const isMaster = campaign?.role === "master";
 
@@ -118,6 +120,9 @@ function CampaignContent() {
       }
 
       const data = await campRes.json();
+      setEditCampName(data.name || "");
+      setEditCampSystem(data.system || "");
+      setEditCampDescription(data.description || "");
       setCampaign({
         ...data,
         role: data.role === "master" ? "master" : "player",
@@ -144,13 +149,20 @@ function CampaignContent() {
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && editingSessionId) {
-        fecharEditModal();
+      if (e.key === "Escape") {
+        if (editingSessionId) fecharEditModal();
+        if (charModalOpen) setCharModalOpen(false);
       }
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [editingSessionId]);
+  }, [editingSessionId, charModalOpen]);
+
+  useEffect(() => {
+    if (!isMaster && activeTab === "configuracoes") {
+      setActiveTab("personagens");
+    }
+  }, [isMaster, activeTab]);
 
   useEffect(() => {
     if (!isMaster || !campaignId) return;
@@ -214,32 +226,6 @@ function CampaignContent() {
     );
     if (res.ok) {
       setMembers((prev) => prev.filter((m) => m.id !== memberId));
-    }
-  }
-
-  async function adicionarPersonagem(e: FormEvent) {
-    e.preventDefault();
-    if (!campaignId) return;
-    const trimmedName = charName.trim();
-    if (!trimmedName) return;
-
-    const res = await fetch(`/api/campaigns/${campaignId}/characters`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: trimmedName,
-        player: charPlayer.trim(),
-        charClass: charClass.trim(),
-        level: Number(charLevel) || 1,
-      }),
-    });
-
-    if (res.ok) {
-      setCharName("");
-      setCharPlayer("");
-      setCharClass("");
-      setCharLevel(1);
-      await loadCampaign();
     }
   }
 
@@ -333,13 +319,75 @@ function CampaignContent() {
     }
   }
 
-  async function sair() {
-    await authClient.signOut();
-    window.location.assign("/login");
+  async function salvarConfiguracoesCampanha(e: FormEvent) {
+    e.preventDefault();
+    if (!campaignId || !isMaster) return;
+    const trimmedName = editCampName.trim();
+    if (!trimmedName) {
+      setSettingsFeedback("O nome da campanha é obrigatório.");
+      return;
+    }
+
+    setSavingCampaign(true);
+    setSettingsFeedback("");
+    try {
+      const res = await fetch(`/api/campaigns/${campaignId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: trimmedName,
+          system: editCampSystem.trim(),
+          description: editCampDescription.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setSettingsFeedback(
+          data.error || "Não foi possível salvar as alterações."
+        );
+        return;
+      }
+
+      setCampaign((prev) =>
+        prev
+          ? {
+              ...prev,
+              name: data.campaign?.name ?? trimmedName,
+              system: data.campaign?.system ?? (editCampSystem.trim() || null),
+              description:
+                data.campaign?.description ??
+                (editCampDescription.trim() || null),
+            }
+          : prev
+      );
+      setSettingsFeedback("Campanha atualizada com sucesso!");
+    } catch {
+      setSettingsFeedback("Erro de conexão ao salvar alterações.");
+    } finally {
+      setSavingCampaign(false);
+    }
   }
 
-  const username =
-    sessionData?.user?.name || sessionData?.user?.email || "usuário";
+  async function excluirCampanha() {
+    if (!campaignId || !isMaster) return;
+    setDeletingCampaign(true);
+    try {
+      const res = await fetch(`/api/campaigns/${campaignId}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        router.replace("/dashboard");
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setSettingsFeedback(
+          data.error || "Não foi possível excluir a campanha."
+        );
+        setConfirmDeleteOpen(false);
+      }
+    } finally {
+      setDeletingCampaign(false);
+    }
+  }
 
   return (
     <>
@@ -430,6 +478,18 @@ function CampaignContent() {
           >
             Jogadores
           </button>
+          {isMaster && (
+            <button
+              type="button"
+              className={`tab ${activeTab === "configuracoes" ? "active" : ""}`}
+              onClick={() => {
+                setSettingsFeedback("");
+                setActiveTab("configuracoes");
+              }}
+            >
+              Configurações
+            </button>
+          )}
         </div>
 
         {/* ── ABA PERSONAGENS ── */}
@@ -437,96 +497,155 @@ function CampaignContent() {
           className={`tab-panel ${activeTab === "personagens" ? "" : "hidden"}`}
           id="panel-personagens"
         >
-          <form className="section-card" onSubmit={adicionarPersonagem}>
-            <h2 className="section-title">Adicionar Personagem</h2>
-            <div className="form-grid">
-              <input
-                id="char-name"
-                type="text"
-                placeholder="Nome do personagem"
-                value={charName}
-                onChange={(e) => setCharName(e.target.value)}
-              />
-              <input
-                id="char-player"
-                type="text"
-                placeholder="Nome do jogador"
-                value={charPlayer}
-                onChange={(e) => setCharPlayer(e.target.value)}
-              />
-              <input
-                id="char-class"
-                type="text"
-                placeholder="Classe"
-                value={charClass}
-                onChange={(e) => setCharClass(e.target.value)}
-              />
-              <input
-                id="char-level"
-                type="number"
-                placeholder="1"
-                min={1}
-                max={20}
-                value={charLevel}
-                onChange={(e) => setCharLevel(Number(e.target.value) || 1)}
-              />
-            </div>
-            <button className="btn-add" type="submit">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-              Adicionar
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+              marginBottom: "16px",
+              flexWrap: "wrap",
+            }}
+          >
+            <h2 className="section-title" style={{ marginBottom: 0 }}>
+              Personagens
+            </h2>
+            <button
+              type="button"
+              className="btn-add"
+              style={{ marginTop: 0 }}
+              onClick={() => {
+                setCharModalMode("create");
+                setSelectedCharacter(null);
+                setCharModalOpen(true);
+              }}
+            >
+              + Novo Personagem
             </button>
-          </form>
+          </div>
 
-          <div id="char-list">
-            {(campaign?.characters || []).map((c) => (
-              <div key={c.id} className="item-card">
-                <div className="item-info">
-                  <h3 className="item-title">{c.name}</h3>
-                  <p className="item-sub">
-                    {c.charClass || ""} - Nível {c.level}
-                  </p>
-                  <p className="item-sub2">Jogador: {c.player || ""}</p>
-                </div>
-                {isMaster && (
-                  <button
-                    type="button"
-                    className="item-delete"
-                    onClick={() => deletarPersonagem(c.id)}
-                    title="Excluir"
+          <div
+            id="char-list"
+            style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+          >
+            {(campaign?.characters || []).map((c) => {
+              const s = c.sheetData;
+              return (
+                <div
+                  key={c.id}
+                  className="item-card"
+                  style={{
+                    marginBottom: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "14px",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "14px",
+                      minWidth: 0,
+                      flex: 1,
+                    }}
                   >
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      width="15"
-                      height="15"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
+                    {c.portraitUrl && (
+                      <img
+                        src={c.portraitUrl}
+                        alt={c.name}
+                        style={{
+                          width: "52px",
+                          height: "68px",
+                          borderRadius: "10px",
+                          objectFit: "cover",
+                          objectPosition: "top center",
+                          border: "1px solid rgba(245, 166, 35, 0.35)",
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <div className="item-info" style={{ minWidth: 0 }}>
+                      <h3 className="item-title">
+                        {c.name}{" "}
+                        {s?.race && (
+                          <span
+                            style={{
+                              fontSize: "0.82rem",
+                              color: "#bbb",
+                              fontWeight: 500,
+                            }}
+                          >
+                            · {s.race}
+                          </span>
+                        )}
+                      </h3>
+                      <p className="item-sub">
+                        {c.charClass || "Sem classe"} - Nível {c.level}
+                        {s
+                          ? ` · PV ${s.currentHp}/${s.maxHp} · CA ${s.armorClass}`
+                          : ""}
+                      </p>
+                      <p className="item-sub2">
+                        Jogador: {c.player || "—"}
+                        {s
+                          ? ` · Inventário: ${s.inventory.length} item(ns)`
+                          : ""}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div
+                    className="item-actions"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="item-edit"
+                      title="Ver / Editar ficha e inventário"
+                      onClick={() => {
+                        setSelectedCharacter(c);
+                        setCharModalMode("edit");
+                        setCharModalOpen(true);
+                      }}
                     >
-                      <polyline points="3 6 5 6 21 6" />
-                      <path d="M19 6l-1 14H6L5 6" />
-                      <path d="M10 11v6" />
-                      <path d="M14 11v6" />
-                    </svg>
-                  </button>
-                )}
-              </div>
-            ))}
+                      Ficha
+                    </button>
+                    {isMaster && (
+                      <button
+                        type="button"
+                        className="item-delete"
+                        onClick={() => deletarPersonagem(c.id)}
+                        title="Excluir"
+                      >
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <polyline points="3 6 5 6 21 6" />
+                          <path d="M19 6l-1 14H6L5 6" />
+                          <path d="M10 11v6" />
+                          <path d="M14 11v6" />
+                        </svg>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
@@ -647,403 +766,595 @@ function CampaignContent() {
           className={`tab-panel ${activeTab === "jogadores" ? "" : "hidden"}`}
           id="panel-jogadores"
         >
+          {isMaster && (
+            <div className="section-card">
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                  flexWrap: "wrap",
+                  marginBottom: "14px",
+                }}
+              >
+                <h2 className="section-title" style={{ marginBottom: 0 }}>
+                  Convidar Jogador
+                </h2>
+
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInviteMode("amigos");
+                      setInviteFeedback("");
+                    }}
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: "8px",
+                      border: "1px solid #333",
+                      fontSize: "0.82rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      background:
+                        inviteMode === "amigos" ? "#7c4dff" : "#161616",
+                      color: inviteMode === "amigos" ? "#fff" : "#aaa",
+                    }}
+                  >
+                    Amigos ({friends.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInviteMode("buscar");
+                      setInviteFeedback("");
+                    }}
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: "8px",
+                      border: "1px solid #333",
+                      fontSize: "0.82rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      background:
+                        inviteMode === "buscar" ? "#7c4dff" : "#161616",
+                      color: inviteMode === "buscar" ? "#fff" : "#aaa",
+                    }}
+                  >
+                    Pesquisar usuário
+                  </button>
+                </div>
+              </div>
+
+              {inviteFeedback && (
+                <p
+                  style={{
+                    fontSize: "0.85rem",
+                    color: "#F5A623",
+                    marginBottom: "10px",
+                  }}
+                >
+                  {inviteFeedback}
+                </p>
+              )}
+
+              {/* Sub-aba: Amigos */}
+              {inviteMode === "amigos" && (
+                <div>
+                  {friends.length === 0 ? (
+                    <p
+                      style={{
+                        fontSize: "0.85rem",
+                        color: "var(--text-muted)",
+                      }}
+                    >
+                      Você ainda não tem amigos adicionados. Abra o menu no
+                      canto superior esquerdo para buscar e adicionar amigos.
+                    </p>
+                  ) : (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "8px",
+                      }}
+                    >
+                      {friends.map((friend) => {
+                        const existingMember = members.find(
+                          (m) => m.userId === friend.friendId
+                        );
+                        const isAccepted =
+                          existingMember?.status === "accepted";
+                        const isPending = existingMember?.status === "pending";
+
+                        return (
+                          <div
+                            key={friend.id}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: "12px",
+                              padding: "10px 12px",
+                              borderRadius: "10px",
+                              background: "#161616",
+                              border: "1px solid #2e2e2e",
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "10px",
+                              }}
+                            >
+                              <UserAvatar
+                                name={friend.name}
+                                email={friend.email}
+                                image={friend.image}
+                                size={36}
+                              />
+                              <div>
+                                <div style={{ fontWeight: 600, color: "#fff" }}>
+                                  {friend.name || "Sem nome"}
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: "0.8rem",
+                                    color: "var(--text-muted)",
+                                  }}
+                                >
+                                  {friend.email}
+                                </div>
+                              </div>
+                            </div>
+
+                            {isAccepted ? (
+                              <span
+                                style={{
+                                  fontSize: "0.78rem",
+                                  color: "#81c784",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                Na campanha
+                              </span>
+                            ) : isPending ? (
+                              <span
+                                style={{
+                                  fontSize: "0.78rem",
+                                  color: "#F5A623",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                Convite pendente
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn-add"
+                                style={{ marginTop: 0 }}
+                                disabled={invitingUserId === friend.friendId}
+                                onClick={() => convidarUsuario(friend.friendId)}
+                              >
+                                {invitingUserId === friend.friendId
+                                  ? "Convidando..."
+                                  : "Convidar"}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Sub-aba: Pesquisar usuário */}
+              {inviteMode === "buscar" && (
+                <div>
+                  <input
+                    type="text"
+                    placeholder="Pesquisar usuário por nome ou e-mail..."
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setInviteFeedback("");
+                    }}
+                  />
+
+                  {searchingUsers && (
+                    <p
+                      style={{
+                        fontSize: "0.82rem",
+                        color: "var(--text-muted)",
+                        marginTop: "8px",
+                      }}
+                    >
+                      Buscando usuários...
+                    </p>
+                  )}
+
+                  {!searchingUsers && searchResults.length > 0 && (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "8px",
+                        marginTop: "12px",
+                      }}
+                    >
+                      {searchResults.map((u) => {
+                        const existingMember = members.find(
+                          (m) => m.userId === u.id
+                        );
+                        const alreadyActive =
+                          u.member_status === "accepted" ||
+                          existingMember?.status === "accepted";
+                        const alreadyPending =
+                          u.member_status === "pending" ||
+                          existingMember?.status === "pending";
+
+                        return (
+                          <div
+                            key={u.id}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: "12px",
+                              padding: "10px 12px",
+                              borderRadius: "10px",
+                              background: "#161616",
+                              border: "1px solid #2e2e2e",
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "10px",
+                              }}
+                            >
+                              <UserAvatar
+                                name={u.name}
+                                email={u.email}
+                                image={u.image}
+                                size={36}
+                              />
+                              <div>
+                                <div style={{ fontWeight: 600, color: "#fff" }}>
+                                  {u.name || "Sem nome"}
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: "0.8rem",
+                                    color: "var(--text-muted)",
+                                  }}
+                                >
+                                  {u.email}
+                                </div>
+                              </div>
+                            </div>
+
+                            {alreadyActive ? (
+                              <span
+                                style={{
+                                  fontSize: "0.78rem",
+                                  color: "#81c784",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                Na campanha
+                              </span>
+                            ) : alreadyPending ? (
+                              <span
+                                style={{
+                                  fontSize: "0.78rem",
+                                  color: "#F5A623",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                Convite pendente
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn-add"
+                                style={{ marginTop: 0 }}
+                                disabled={invitingUserId === u.id}
+                                onClick={() => convidarUsuario(u.id)}
+                              >
+                                {invitingUserId === u.id
+                                  ? "Convidando..."
+                                  : "Convidar"}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Lista de membros e convites da campanha */}
           <div
-  className={`tab-panel ${activeTab === "jogadores" ? "" : "hidden"}`}
-  id="panel-jogadores"
->
-  {isMaster && (
-    <div className="section-card">
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "12px",
-          flexWrap: "wrap",
-          marginBottom: "14px",
-        }}
-      >
-        <h2 className="section-title" style={{ marginBottom: 0 }}>
-          Convidar Jogador
-        </h2>
-
-        <div style={{ display: "flex", gap: "8px" }}>
-          <button
-            type="button"
-            onClick={() => {
-              setInviteMode("amigos");
-              setInviteFeedback("");
-            }}
             style={{
-              padding: "6px 12px",
-              borderRadius: "8px",
-              border: "1px solid #333",
-              fontSize: "0.82rem",
-              fontWeight: 600,
-              cursor: "pointer",
-              background: inviteMode === "amigos" ? "#7c4dff" : "#161616",
-              color: inviteMode === "amigos" ? "#fff" : "#aaa",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+              marginTop: "14px",
             }}
           >
-            Amigos ({friends.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setInviteMode("buscar");
-              setInviteFeedback("");
-            }}
-            style={{
-              padding: "6px 12px",
-              borderRadius: "8px",
-              border: "1px solid #333",
-              fontSize: "0.82rem",
-              fontWeight: 600,
-              cursor: "pointer",
-              background: inviteMode === "buscar" ? "#7c4dff" : "#161616",
-              color: inviteMode === "buscar" ? "#fff" : "#aaa",
-            }}
-          >
-            Pesquisar usuário
-          </button>
-        </div>
-      </div>
-
-      {inviteFeedback && (
-        <p
-          style={{
-            fontSize: "0.85rem",
-            color: "#F5A623",
-            marginBottom: "10px",
-          }}
-        >
-          {inviteFeedback}
-        </p>
-      )}
-
-      {/* Sub-aba: Amigos */}
-      {inviteMode === "amigos" && (
-        <div>
-          {friends.length === 0 ? (
-            <p style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>
-              Você ainda não tem amigos adicionados. Abra o menu no canto superior
-              esquerdo para buscar e adicionar amigos.
-            </p>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-              {friends.map((friend) => {
-                const existingMember = members.find(
-                  (m) => m.userId === friend.friendId
-                );
-                const isAccepted = existingMember?.status === "accepted";
-                const isPending = existingMember?.status === "pending";
-
-                return (
-                  <div
-                    key={friend.id}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: "12px",
-                      padding: "10px 12px",
-                      borderRadius: "10px",
-                      background: "#161616",
-                      border: "1px solid #2e2e2e",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                        <UserAvatar
-                          name={friend.name}
-                          email={friend.email}
-                          image={friend.image}
-                          size={36}
-                        />
-                        <div>
-                          <div style={{ fontWeight: 600, color: "#fff" }}>
-                            {friend.name || "Sem nome"}
-                          </div>
-                          <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
-                            {friend.email}
-                          </div>
-                        </div>
-                      </div>
-
-                    {isAccepted ? (
+            {members.map((m) => (
+              <div
+                key={m.id}
+                className="item-card"
+                style={{
+                  display: "flex",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "16px",
+                  padding: "14px 18px",
+                  marginBottom: 0,
+                }}
+              >
+                <div
+                  className="item-info"
+                  style={{
+                    display: "flex",
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: "16px",
+                    textAlign: "left",
+                    minWidth: 0,
+                    flex: 1,
+                  }}
+                >
+                  <UserAvatar
+                    name={m.name}
+                    email={m.email}
+                    image={m.image}
+                    size={54}
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <h3
+                      className="item-title"
+                      style={{
+                        fontSize: "1.02rem",
+                        lineHeight: 1.3,
+                        marginBottom: "3px",
+                      }}
+                    >
+                      {m.name || m.email}{" "}
                       <span
                         style={{
                           fontSize: "0.78rem",
-                          color: "#81c784",
                           fontWeight: 600,
+                          marginLeft: "6px",
+                          color: m.role === "master" ? "#F5A623" : "#b39ddb",
                         }}
                       >
-                        Na campanha
+                        ({m.role === "master" ? "Mestre" : "Player"})
                       </span>
-                    ) : isPending ? (
-                      <span
-                        style={{
-                          fontSize: "0.78rem",
-                          color: "#F5A623",
-                          fontWeight: 600,
-                        }}
-                      >
-                        Convite pendente
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn-add"
-                        style={{ marginTop: 0 }}
-                        disabled={invitingUserId === friend.friendId}
-                        onClick={() => convidarUsuario(friend.friendId)}
-                      >
-                        {invitingUserId === friend.friendId
-                          ? "Convidando..."
-                          : "Convidar"}
-                      </button>
-                    )}
+                    </h3>
+                    <p
+                      className="item-sub"
+                      style={{
+                        fontSize: "0.9rem",
+                        lineHeight: 1.35,
+                        marginBottom: "2px",
+                      }}
+                    >
+                      {m.email}
+                    </p>
+                    <p
+                      className="item-sub2"
+                      style={{
+                        fontSize: "0.86rem",
+                        lineHeight: 1.35,
+                      }}
+                    >
+                      Status:{" "}
+                      {m.status === "accepted"
+                        ? "Aceito"
+                        : m.status === "pending"
+                          ? "Convite pendente"
+                          : "Recusado"}
+                    </p>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                </div>
+
+                {isMaster && m.role !== "master" && (
+                  <button
+                    type="button"
+                    className="item-delete"
+                    onClick={() => removerMembro(m.id)}
+                    title="Remover jogador ou cancelar convite"
+                    style={{ flexShrink: 0 }}
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <polyline points="3 6 5 6 21 6" />
+                      <path d="M19 6l-1 14H6L5 6" />
+                      <path d="M10 11v6" />
+                      <path d="M14 11v6" />
+                    </svg>
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
-      )}
 
-      {/* Sub-aba: Pesquisar usuário */}
-      {inviteMode === "buscar" && (
-        <div>
-          <input
-            type="text"
-            placeholder="Pesquisar usuário por nome ou e-mail..."
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setInviteFeedback("");
-            }}
-          />
+        {/* ── ABA CONFIGURAÇÕES (MESTRE) ── */}
+        {isMaster && (
+          <div
+            className={`tab-panel ${activeTab === "configuracoes" ? "" : "hidden"}`}
+            id="panel-configuracoes"
+          >
+            <form className="section-card" onSubmit={salvarConfiguracoesCampanha}>
+              <h2 className="section-title">Editar Campanha</h2>
 
-          {searchingUsers && (
-            <p
-              style={{
-                fontSize: "0.82rem",
-                color: "var(--text-muted)",
-                marginTop: "8px",
-              }}
-            >
-              Buscando usuários...
-            </p>
-          )}
+              <div className="form-grid" style={{ gridTemplateColumns: "1fr" }}>
+                <input
+                  type="text"
+                  placeholder="Nome da campanha"
+                  value={editCampName}
+                  onChange={(e) => setEditCampName(e.target.value)}
+                  required
+                />
+                <input
+                  type="text"
+                  placeholder="Sistema (ex: D&D 5e, Tormenta20)"
+                  value={editCampSystem}
+                  onChange={(e) => setEditCampSystem(e.target.value)}
+                />
+                <textarea
+                  placeholder="Descrição da campanha"
+                  rows={4}
+                  value={editCampDescription}
+                  onChange={(e) => setEditCampDescription(e.target.value)}
+                />
+              </div>
 
-          {!searchingUsers && searchResults.length > 0 && (
+              {settingsFeedback && (
+                <p
+                  style={{
+                    marginTop: "10px",
+                    fontSize: "0.85rem",
+                    color: settingsFeedback.includes("sucesso")
+                      ? "#81c784"
+                      : "#ff6b6b",
+                  }}
+                >
+                  {settingsFeedback}
+                </p>
+              )}
+
+              <button
+                className="btn-add"
+                type="submit"
+                disabled={savingCampaign}
+                style={{ marginTop: "12px" }}
+              >
+                {savingCampaign ? "Salvando..." : "Salvar alterações"}
+              </button>
+            </form>
+
             <div
+              className="section-card"
               style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "8px",
-                marginTop: "12px",
+                marginTop: "18px",
+                borderColor: "rgba(255, 107, 107, 0.35)",
               }}
             >
-              {searchResults.map((u) => {
-                const existingMember = members.find((m) => m.userId === u.id);
-                const alreadyActive =
-                  u.member_status === "accepted" ||
-                  existingMember?.status === "accepted";
-                const alreadyPending =
-                  u.member_status === "pending" ||
-                  existingMember?.status === "pending";
+              <h2 className="section-title" style={{ color: "#ff6b6b" }}>
+                Excluir Campanha
+              </h2>
+              <p
+                style={{
+                  fontSize: "0.88rem",
+                  color: "var(--text-muted)",
+                  marginBottom: "14px",
+                  lineHeight: 1.5,
+                }}
+              >
+                Essa ação remove permanentemente a campanha, seus personagens,
+                sessões e vínculos de jogadores. Não pode ser desfeita.
+              </p>
 
-                return (
-                  <div
-                    key={u.id}
+              {!confirmDeleteOpen ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteOpen(true)}
+                  style={{
+                    padding: "9px 16px",
+                    borderRadius: "8px",
+                    border: "1px solid rgba(255, 107, 107, 0.5)",
+                    background: "rgba(255, 107, 107, 0.14)",
+                    color: "#ff6b6b",
+                    fontWeight: 600,
+                    fontSize: "0.85rem",
+                    cursor: "pointer",
+                  }}
+                >
+                  Excluir campanha
+                </button>
+              ) : (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "10px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <button
+                    type="button"
+                    disabled={deletingCampaign}
+                    onClick={excluirCampanha}
                     style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: "12px",
-                      padding: "10px 12px",
-                      borderRadius: "10px",
-                      background: "#161616",
-                      border: "1px solid #2e2e2e",
+                      padding: "9px 16px",
+                      borderRadius: "8px",
+                      border: "none",
+                      background: "#e53935",
+                      color: "#fff",
+                      fontWeight: 600,
+                      fontSize: "0.85rem",
+                      cursor: "pointer",
                     }}
                   >
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                        <UserAvatar name={u.name} email={u.email} image={u.image} size={36} />
-                        <div>
-                          <div style={{ fontWeight: 600, color: "#fff" }}>
-                            {u.name || "Sem nome"}
-                          </div>
-                          <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
-                            {u.email}
-                          </div>
-                        </div>
-                      </div>
-
-                    {alreadyActive ? (
-                      <span
-                        style={{
-                          fontSize: "0.78rem",
-                          color: "#81c784",
-                          fontWeight: 600,
-                        }}
-                      >
-                        Na campanha
-                      </span>
-                    ) : alreadyPending ? (
-                      <span
-                        style={{
-                          fontSize: "0.78rem",
-                          color: "#F5A623",
-                          fontWeight: 600,
-                        }}
-                      >
-                        Convite pendente
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn-add"
-                        style={{ marginTop: 0 }}
-                        disabled={invitingUserId === u.id}
-                        onClick={() => convidarUsuario(u.id)}
-                      >
-                        {invitingUserId === u.id
-                          ? "Convidando..."
-                          : "Convidar"}
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
+                    {deletingCampaign ? "Excluindo..." : "Confirmar exclusão"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingCampaign}
+                    onClick={() => setConfirmDeleteOpen(false)}
+                    style={{
+                      padding: "9px 14px",
+                      borderRadius: "8px",
+                      border: "1px solid #444",
+                      background: "transparent",
+                      color: "#ccc",
+                      fontWeight: 600,
+                      fontSize: "0.85rem",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      )}
-    </div>
-  )}
-
-  {/* Lista de membros e convites da campanha */}
-<div
-  style={{
-    display: "flex",
-    flexDirection: "column",
-    gap: "12px",
-    marginTop: "14px",
-  }}
->
-  {members.map((m) => (
-    <div
-      key={m.id}
-      className="item-card"
-      style={{
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: "16px",
-        padding: "14px 18px",
-        marginBottom: 0,
-      }}
-    >
-      <div
-        className="item-info"
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          gap: "16px",
-          textAlign: "left",
-          minWidth: 0,
-          flex: 1,
-        }}
-      >
-        <UserAvatar
-          name={m.name}
-          email={m.email}
-          image={m.image}
-          size={54}
-        />
-        <div style={{ minWidth: 0 }}>
-          <h3
-            className="item-title"
-            style={{
-              fontSize: "1.02rem",
-              lineHeight: 1.3,
-              marginBottom: "3px",
-            }}
-          >
-            {m.name || m.email}{" "}
-            <span
-              style={{
-                fontSize: "0.78rem",
-                fontWeight: 600,
-                marginLeft: "6px",
-                color: m.role === "master" ? "#F5A623" : "#b39ddb",
-              }}
-            >
-              ({m.role === "master" ? "Mestre" : "Player"})
-            </span>
-          </h3>
-          <p
-            className="item-sub"
-            style={{
-              fontSize: "0.9rem",
-              lineHeight: 1.35,
-              marginBottom: "2px",
-            }}
-          >
-            {m.email}
-          </p>
-          <p
-            className="item-sub2"
-            style={{
-              fontSize: "0.86rem",
-              lineHeight: 1.35,
-            }}
-          >
-            Status:{" "}
-            {m.status === "accepted"
-              ? "Aceito"
-              : m.status === "pending"
-                ? "Convite pendente"
-                : "Recusado"}
-          </p>
-        </div>
-      </div>
-
-      {isMaster && m.role !== "master" && (
-        <button
-          type="button"
-          className="item-delete"
-          onClick={() => removerMembro(m.id)}
-          title="Remover jogador ou cancelar convite"
-          style={{ flexShrink: 0 }}
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <polyline points="3 6 5 6 21 6" />
-            <path d="M19 6l-1 14H6L5 6" />
-            <path d="M10 11v6" />
-            <path d="M14 11v6" />
-          </svg>
-        </button>
-      )}
-    </div>
-  ))}
-</div>
-</div>
-          
-        </div>
+          </div>
+        )}
       </main>
+
+      {/* Modal Ficha de Personagem (D&D + Inventário + Arte) */}
+      <CharacterSheetModal
+        open={charModalOpen}
+        mode={charModalMode}
+        initialCharacter={selectedCharacter}
+        campaignId={campaignId || ""}
+        onClose={() => setCharModalOpen(false)}
+        onSaved={async () => {
+          await loadCampaign();
+        }}
+      />
 
       {/* Modal editar sessão */}
       {isMaster && (

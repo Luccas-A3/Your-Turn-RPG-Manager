@@ -333,27 +333,9 @@ export function NavbarWithSidebar({
             )}
           </button>
 
-          <Link href="/dashboard" className="nav-brand" style={{ gap: "10px" }}>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="30"
-              height="30"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="#F5A623"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <rect x="2" y="10" width="10" height="10" rx="2" />
-              <path d="M12 12h4a2 2 0 0 1 2 2v4" />
-              <path d="M8 2h8a2 2 0 0 1 2 2v4" />
-              <circle cx="7" cy="7" r="1" fill="#F5A623" stroke="none" />
-              <circle cx="7" cy="15" r="1" fill="#F5A623" stroke="none" />
-              <circle cx="15" cy="15" r="1" fill="#F5A623" stroke="none" />
-            </svg>
-            <span className="nav-title" style={{ fontSize: "1.2rem" }}>
-              Your Turn rpg
+          <Link href="/" className="nav-brand" style={{ gap: "10px" }}>
+            <span className="nav-title">
+              <img src="/images/your-turn-logo-full.png" style={{ maxHeight: "140px", marginTop: "15px"}}></img>
             </span>
           </Link>
         </div>
