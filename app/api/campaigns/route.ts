@@ -66,26 +66,18 @@ export async function POST(req: Request) {
         name: string;
         system: string | null;
         description: string | null;
-        coverImage: string | null;
-        createdAt: string;
       }>(
         `INSERT INTO campaigns (name, system, description)
          VALUES ($1, $2, $3)
-         RETURNING
-           id,
-           name,
-           system,
-           description,
-           cover_image AS "coverImage",
-           created_at AS "createdAt"`,
+         RETURNING id, name, system, description`,
         [name, system || null, description || null]
       );
 
       const created = rows[0];
 
       await client.query(
-        `INSERT INTO campaign_members (campaign_id, user_id, role, status, last_accessed_at)
-         VALUES ($1, $2, 'master', 'accepted', now())`,
+        `INSERT INTO campaign_members (campaign_id, user_id, role, status)
+         VALUES ($1, $2, 'master', 'accepted')`,
         [created.id, user.id]
       );
 
@@ -96,6 +88,7 @@ export async function POST(req: Request) {
           id: created.id,
           campaign: {
             ...created,
+            coverImage: null,
             role: "master",
             sessionsCount: 0,
             playersCount: 1,
@@ -112,7 +105,10 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("Erro em POST /api/campaigns:", err);
     return NextResponse.json(
-      { error: "Erro interno ao criar campanha." },
+      {
+        error: "Erro interno ao criar campanha.",
+        details: err instanceof Error ? err.message : String(err),
+      },
       { status: 500 }
     );
   }
