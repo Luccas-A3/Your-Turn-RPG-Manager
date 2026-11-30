@@ -67,10 +67,10 @@ export async function POST(req: Request) {
         system: string | null;
         description: string | null;
       }>(
-        `INSERT INTO campaigns (name, system, description)
-         VALUES ($1, $2, $3)
+        `INSERT INTO campaigns (user_id, name, system, description)
+         VALUES ($1, $2, $3, $4)
          RETURNING id, name, system, description`,
-        [name, system || null, description || null]
+        [user.id, name, system || null, description || null]
       );
 
       const created = rows[0];
