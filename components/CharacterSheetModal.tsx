@@ -89,7 +89,6 @@ export function CharacterSheetModal({
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [uploadingPortrait, setUploadingPortrait] = useState(false);
 
-  // Estado para adicionar item no inventário
   const [itemName, setItemName] = useState("");
   const [itemQty, setItemQty] = useState(1);
   const [itemWeight, setItemWeight] = useState("");
@@ -121,7 +120,6 @@ export function CharacterSheetModal({
       setPendingPortraitFile(null);
       setLocalPreviewUrl(null);
       setSheet(normalizeSheetData(initialCharacter.sheetData));
-
     } else {
       setName("");
       setPlayer("");
@@ -260,24 +258,25 @@ export function CharacterSheetModal({
       setPendingPortraitFile(file);
     }
   }
+
   async function handleDeleteClick() {
-  if (!initialCharacter || !onDelete || readOnly) return;
+    if (!initialCharacter || !onDelete || readOnly) return;
 
-  if (!confirmingDelete) {
-    setConfirmingDelete(true);
-    return;
-  }
+    if (!confirmingDelete) {
+      setConfirmingDelete(true);
+      return;
+    }
 
-  setDeleting(true);
-  setErrorMsg("");
-  try {
-    await onDelete(initialCharacter.id);
-    onClose();
-  } catch {
-    setErrorMsg("Erro ao excluir o personagem.");
-    setDeleting(false);
+    setDeleting(true);
+    setErrorMsg("");
+    try {
+      await onDelete(initialCharacter.id);
+      onClose();
+    } catch {
+      setErrorMsg("Erro ao excluir o personagem.");
+      setDeleting(false);
+    }
   }
-}
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -353,12 +352,22 @@ export function CharacterSheetModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
+      <style>{`
+        .sheet-no-scrollbar {
+          scrollbar-width: none;
+          -ms-overflow-style: none;
+        }
+        .sheet-no-scrollbar::-webkit-scrollbar {
+          display: none;
+        }
+      `}</style>
+
       <div
-        className="modal"
+        className="modal sheet-no-scrollbar"
         style={{
           maxWidth: "920px",
           width: "95vw",
-          maxHeight: "90vh",
+          maxHeight: "92vh",
           overflowY: "auto",
         }}
       >
@@ -406,90 +415,90 @@ export function CharacterSheetModal({
               alignItems: "stretch",
             }}
           >
-            {/* Coluna esquerda: espaço vertical clicável para corpo inteiro */}
-            <button
-              type="button"
-              onClick={() => {
-                if (!readOnly) portraitInputRef.current?.click();
-              }}
-              disabled={uploadingPortrait || readOnly}
-              title={
-                readOnly
-                  ? "Arte do personagem"
-                  : "Clique para enviar ou alterar a imagem do personagem"
-              }
-              style={{
-                position: "relative",
-                width: "100%",
-                minHeight: "420px",
-                maxWidth: "280px",
-                justifySelf: "center",
-                borderRadius: "14px",
-                border: readOnly
-                  ? "1px solid rgba(255, 255, 255, 0.12)"
-                  : "1px dashed rgba(245, 166, 35, 0.45)",
-                background: "#131318",
-                overflow: "hidden",
-                cursor: readOnly ? "default" : "pointer",
-                padding: 0,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                flexDirection: "column",
-                gap: "8px",
-                color: "#d1c4e9",
-              }}
-            >
-              {displayedPortrait ? (
-                <>
-                  <img
-                    src={displayedPortrait}
-                    alt={name || "Arte do personagem"}
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      objectFit: "cover",
-                      objectPosition: "top center",
-                      display: "block",
-                    }}
-                  />
-                  {!readOnly && (
-                    <div
-                      style={{
-                        position: "absolute",
-                        inset: "auto 0 0 0",
-                        padding: "10px 8px",
-                        background: "linear-gradient(transparent, rgba(10,10,14,0.88))",
-                        color: "#F5A623",
-                        fontSize: "0.78rem",
-                        fontWeight: 600,
-                        textAlign: "center",
-                      }}
-                    >
-                      {uploadingPortrait ? "Enviando..." : "Clique para trocar arte"}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div style={{ padding: "16px", textAlign: "center" }}>
-                  {!readOnly && (
-                    <div style={{ fontSize: "1.6rem", color: "#F5A623", marginBottom: "6px" }}>
-                      +
-                    </div>
-                  )}
-                  <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "#fff" }}>
-                    Arte do personagem
-                  </div>
-                  <div style={{ fontSize: "0.75rem", color: "#999", marginTop: "4px" }}>
-                    {readOnly
-                      ? "Nenhuma imagem enviada"
-                      : "Clique para enviar imagem (corpo inteiro)"}
-                  </div>
-                </div>
-              )}
-            </button>
-
-            {/* Coluna direita: sub-abas e campos da ficha */}
+            {/* Coluna esquerda: retrato com altura contida para não esticar ao trocar de aba */}
+<button
+  type="button"
+  onClick={() => {
+    if (!readOnly) portraitInputRef.current?.click();
+  }}
+  disabled={uploadingPortrait || readOnly}
+  title={
+    readOnly
+      ? "Arte do personagem"
+      : "Clique para enviar ou alterar a imagem do personagem"
+  }
+  style={{
+    position: "relative",
+    width: "100%",
+    height: "580px",
+    maxWidth: "280px",
+    alignSelf: "start",
+    justifySelf: "center",
+    borderRadius: "14px",
+    border: readOnly
+      ? "1px solid rgba(255, 255, 255, 0.12)"
+      : "1px dashed rgba(245, 166, 35, 0.45)",
+    background: "#131318",
+    overflow: "hidden",
+    cursor: readOnly ? "default" : "pointer",
+    padding: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "column",
+    gap: "8px",
+    color: "#d1c4e9",
+  }}
+>
+  {displayedPortrait ? (
+    <>
+      <img
+        src={displayedPortrait}
+        alt={name || "Arte do personagem"}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          objectPosition: "top center",
+          display: "block",
+        }}
+      />
+      {!readOnly && (
+        <div
+          style={{
+            position: "absolute",
+            inset: "auto 0 0 0",
+            padding: "10px 8px",
+            background: "linear-gradient(transparent, rgba(10,10,14,0.88))",
+            color: "#F5A623",
+            fontSize: "0.78rem",
+            fontWeight: 600,
+            textAlign: "center",
+          }}
+        >
+          {uploadingPortrait ? "Enviando..." : "Clique para trocar arte"}
+        </div>
+      )}
+    </>
+  ) : (
+    <div style={{ padding: "16px", textAlign: "center" }}>
+      {!readOnly && (
+        <div style={{ fontSize: "1.6rem", color: "#F5A623", marginBottom: "6px" }}>
+          +
+        </div>
+      )}
+      <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "#fff" }}>
+        Arte do personagem
+      </div>
+      <div style={{ fontSize: "0.75rem", color: "#999", marginTop: "4px" }}>
+        {readOnly
+          ? "Nenhuma imagem enviada"
+          : "Clique para enviar imagem (corpo inteiro)"}
+      </div>
+    </div>
+  )}
+</button>
+            {/* Coluna direita: sub-abas e conteúdo com altura travada na aba Básico & Combate */}
             <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "14px" }}>
               <div
                 style={{
@@ -537,196 +546,213 @@ export function CharacterSheetModal({
                   border: "none",
                   padding: 0,
                   margin: 0,
-                  display: "contents",
+                  display: "grid",
                 }}
               >
-                {/* ── SUB-ABA 1: BÁSICO & COMBATE ── */}
-                {subTab === "basico" && (
-                  <>
-                    <div
-                      className="form-grid"
-                      style={{ gridTemplateColumns: "repeat(auto-fit, minmax(165px, 1fr))" }}
-                    >
-                      <div className="field">
-                        <label>Nome do personagem *</label>
-                        <input
-                          type="text"
-                          required
-                          placeholder="Ex: Thorin"
-                          value={name}
-                          onChange={(e) => setName(e.target.value)}
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Jogador</label>
-                        <input
-                          type="text"
-                          placeholder="Nome do player"
-                          value={player}
-                          onChange={(e) => setPlayer(e.target.value)}
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Classe</label>
-                        <input
-                          type="text"
-                          placeholder="Ex: Guerreiro, Mago"
-                          value={charClass}
-                          onChange={(e) => setCharClass(e.target.value)}
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Nível</label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={20}
-                          value={level}
-                          onChange={(e) => setLevel(Number(e.target.value) || 1)}
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Raça / Espécie</label>
-                        <input
-                          type="text"
-                          placeholder="Ex: Anão da Montanha"
-                          value={sheet.race}
-                          onChange={(e) => setSheet((p) => ({ ...p, race: e.target.value }))}
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Antecedente</label>
-                        <input
-                          type="text"
-                          placeholder="Ex: Soldado, Sábio"
-                          value={sheet.background}
-                          onChange={(e) => setSheet((p) => ({ ...p, background: e.target.value }))}
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Alinhamento</label>
-                        <input
-                          type="text"
-                          placeholder="Ex: Caótico Bom"
-                          value={sheet.alignment}
-                          onChange={(e) => setSheet((p) => ({ ...p, alignment: e.target.value }))}
-                        />
-                      </div>
-                      <div className="field">
-                        <label>XP</label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={sheet.experiencePoints}
-                          onChange={(e) =>
-                            setSheet((p) => ({
-                              ...p,
-                              experiencePoints: Number(e.target.value) || 0,
-                            }))
-                          }
-                        />
-                      </div>
+                {/* Camada base: define a altura exata da sub-aba Básico & Combate */}
+                <div
+                  style={{
+                    gridArea: "1 / 1",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "14px",
+                    visibility: subTab === "basico" ? "visible" : "hidden",
+                    pointerEvents: subTab === "basico" ? "auto" : "none",
+                  }}
+                >
+                  <div
+                    className="form-grid"
+                    style={{ gridTemplateColumns: "repeat(auto-fit, minmax(165px, 1fr))" }}
+                  >
+                    <div className="field">
+                      <label>Nome do personagem *</label>
+                      <input
+                        type="text"
+                        required={subTab === "basico"}
+                        placeholder="Ex: Thorin"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                      />
                     </div>
+                    <div className="field">
+                      <label>Jogador</label>
+                      <input
+                        type="text"
+                        placeholder="Nome do player"
+                        value={player}
+                        onChange={(e) => setPlayer(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Classe</label>
+                      <input
+                        type="text"
+                        placeholder="Ex: Guerreiro, Mago"
+                        value={charClass}
+                        onChange={(e) => setCharClass(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Nível</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={level}
+                        onChange={(e) => setLevel(Number(e.target.value) || 1)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Raça / Espécie</label>
+                      <input
+                        type="text"
+                        placeholder="Ex: Anão da Montanha"
+                        value={sheet.race}
+                        onChange={(e) => setSheet((p) => ({ ...p, race: e.target.value }))}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Antecedente</label>
+                      <input
+                        type="text"
+                        placeholder="Ex: Soldado, Sábio"
+                        value={sheet.background}
+                        onChange={(e) => setSheet((p) => ({ ...p, background: e.target.value }))}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Alinhamento</label>
+                      <input
+                        type="text"
+                        placeholder="Ex: Caótico Bom"
+                        value={sheet.alignment}
+                        onChange={(e) => setSheet((p) => ({ ...p, alignment: e.target.value }))}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>XP</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={sheet.experiencePoints}
+                        onChange={(e) =>
+                          setSheet((p) => ({
+                            ...p,
+                            experiencePoints: Number(e.target.value) || 0,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
 
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))",
-                        gap: "10px",
-                        paddingTop: "4px",
-                      }}
-                    >
-                      <div className="field">
-                        <label>CA</label>
-                        <input
-                          type="number"
-                          value={sheet.armorClass}
-                          onChange={(e) =>
-                            setSheet((p) => ({ ...p, armorClass: Number(e.target.value) || 10 }))
-                          }
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Iniciativa</label>
-                        <input
-                          type="number"
-                          value={sheet.initiative}
-                          onChange={(e) =>
-                            setSheet((p) => ({ ...p, initiative: Number(e.target.value) || 0 }))
-                          }
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Deslocamento</label>
-                        <input
-                          type="text"
-                          value={sheet.speed}
-                          onChange={(e) => setSheet((p) => ({ ...p, speed: e.target.value }))}
-                        />
-                      </div>
-                      <div className="field">
-                        <label>PV Atual</label>
-                        <input
-                          type="number"
-                          value={sheet.currentHp}
-                          onChange={(e) =>
-                            setSheet((p) => ({ ...p, currentHp: Number(e.target.value) || 0 }))
-                          }
-                        />
-                      </div>
-                      <div className="field">
-                        <label>PV Máximo</label>
-                        <input
-                          type="number"
-                          min={1}
-                          value={sheet.maxHp}
-                          onChange={(e) =>
-                            setSheet((p) => ({ ...p, maxHp: Number(e.target.value) || 1 }))
-                          }
-                        />
-                      </div>
-                      <div className="field">
-                        <label>PV Temp.</label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={sheet.tempHp}
-                          onChange={(e) =>
-                            setSheet((p) => ({ ...p, tempHp: Number(e.target.value) || 0 }))
-                          }
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Dados de Vida</label>
-                        <input
-                          type="text"
-                          placeholder="Ex: 3d10"
-                          value={sheet.hitDice}
-                          onChange={(e) => setSheet((p) => ({ ...p, hitDice: e.target.value }))}
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Bônus Prof.</label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={12}
-                          value={sheet.proficiencyBonus}
-                          onChange={(e) =>
-                            setSheet((p) => ({
-                              ...p,
-                              proficiencyBonus: Number(e.target.value) || 2,
-                            }))
-                          }
-                        />
-                      </div>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))",
+                      gap: "10px",
+                      paddingTop: "4px",
+                    }}
+                  >
+                    <div className="field">
+                      <label>CA</label>
+                      <input
+                        type="number"
+                        value={sheet.armorClass}
+                        onChange={(e) =>
+                          setSheet((p) => ({ ...p, armorClass: Number(e.target.value) || 10 }))
+                        }
+                      />
                     </div>
-                  </>
-                )}
+                    <div className="field">
+                      <label>Iniciativa</label>
+                      <input
+                        type="number"
+                        value={sheet.initiative}
+                        onChange={(e) =>
+                          setSheet((p) => ({ ...p, initiative: Number(e.target.value) || 0 }))
+                        }
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Deslocamento</label>
+                      <input
+                        type="text"
+                        value={sheet.speed}
+                        onChange={(e) => setSheet((p) => ({ ...p, speed: e.target.value }))}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>PV Atual</label>
+                      <input
+                        type="number"
+                        value={sheet.currentHp}
+                        onChange={(e) =>
+                          setSheet((p) => ({ ...p, currentHp: Number(e.target.value) || 0 }))
+                        }
+                      />
+                    </div>
+                    <div className="field">
+                      <label>PV Máximo</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={sheet.maxHp}
+                        onChange={(e) =>
+                          setSheet((p) => ({ ...p, maxHp: Number(e.target.value) || 1 }))
+                        }
+                      />
+                    </div>
+                    <div className="field">
+                      <label>PV Temp.</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={sheet.tempHp}
+                        onChange={(e) =>
+                          setSheet((p) => ({ ...p, tempHp: Number(e.target.value) || 0 }))
+                        }
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Dados de Vida</label>
+                      <input
+                        type="text"
+                        placeholder="Ex: 3d10"
+                        value={sheet.hitDice}
+                        onChange={(e) => setSheet((p) => ({ ...p, hitDice: e.target.value }))}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Bônus Prof.</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={12}
+                        value={sheet.proficiencyBonus}
+                        onChange={(e) =>
+                          setSheet((p) => ({
+                            ...p,
+                            proficiencyBonus: Number(e.target.value) || 2,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
 
                 {/* ── SUB-ABA 2: ATRIBUTOS & PERÍCIAS ── */}
                 {subTab === "atributos" && (
-                  <>
+                  <div
+                    className="sheet-no-scrollbar"
+                    style={{
+                      gridArea: "1 / 1",
+                      height: "100%",
+                      overflowY: "auto",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "14px",
+                    }}
+                  >
                     <div
                       style={{
                         display: "grid",
@@ -859,12 +885,22 @@ export function CharacterSheetModal({
                         }
                       />
                     </div>
-                  </>
+                  </div>
                 )}
 
                 {/* ── SUB-ABA 3: INVENTÁRIO & NOTAS ── */}
                 {subTab === "inventario" && (
-                  <>
+                  <div
+                    className="sheet-no-scrollbar"
+                    style={{
+                      gridArea: "1 / 1",
+                      height: "100%",
+                      overflowY: "auto",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "14px",
+                    }}
+                  >
                     <div className="field">
                       <label>Moedas</label>
                       <div
@@ -1049,67 +1085,66 @@ export function CharacterSheetModal({
                         onChange={(e) => setSheet((p) => ({ ...p, notes: e.target.value }))}
                       />
                     </div>
-                  </>
+                  </div>
                 )}
               </fieldset>
             </div>
           </div>
 
           <div className="modal-footer" style={{ flexWrap: "wrap", gap: "10px" }}>
-  {mode === "edit" && !readOnly && initialCharacter && onDelete && (
-    <div style={{ marginRight: "auto", display: "flex", alignItems: "center", gap: "8px" }}>
-      <button
-        type="button"
-        disabled={saving || deleting}
-        onClick={handleDeleteClick}
-        style={{
-          padding: "9px 14px",
-          borderRadius: "8px",
-          border: "1px solid rgba(255, 107, 107, 0.5)",
-          background: confirmingDelete ? "#e53935" : "rgba(255, 107, 107, 0.12)",
-          color: confirmingDelete ? "#fff" : "#ff6b6b",
-          fontWeight: 600,
-          fontSize: "0.85rem",
-          cursor: "pointer",
-        }}
-      >
-        {deleting
-          ? "Excluindo..."
-          : confirmingDelete
-            ? "Confirmar exclusão"
-            : "Excluir personagem"}
-      </button>
+            {mode === "edit" && !readOnly && initialCharacter && onDelete && (
+              <div style={{ marginRight: "auto", display: "flex", alignItems: "center", gap: "8px" }}>
+                <button
+                  type="button"
+                  disabled={saving || deleting}
+                  onClick={handleDeleteClick}
+                  style={{
+                    padding: "9px 14px",
+                    borderRadius: "8px",
+                    border: "1px solid rgba(255, 107, 107, 0.5)",
+                    background: confirmingDelete ? "#e53935" : "rgba(255, 107, 107, 0.12)",
+                    color: confirmingDelete ? "#fff" : "#ff6b6b",
+                    fontWeight: 600,
+                    fontSize: "0.85rem",
+                    cursor: "pointer",
+                  }}
+                >
+                  {deleting
+                    ? "Excluindo..."
+                    : confirmingDelete
+                      ? "Confirmar exclusão"
+                      : "Excluir personagem"}
+                </button>
 
-      {confirmingDelete && !deleting && (
-        <button
-          type="button"
-          onClick={() => setConfirmingDelete(false)}
-          style={{
-            padding: "8px 10px",
-            borderRadius: "8px",
-            border: "1px solid #444",
-            background: "transparent",
-            color: "#ccc",
-            fontSize: "0.82rem",
-            cursor: "pointer",
-          }}
-        >
-          Voltar
-        </button>
-      )}
-    </div>
-  )}
+                {confirmingDelete && !deleting && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingDelete(false)}
+                    style={{
+                      padding: "8px 10px",
+                      borderRadius: "8px",
+                      border: "1px solid #444",
+                      background: "transparent",
+                      color: "#ccc",
+                      fontSize: "0.82rem",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Voltar
+                  </button>
+                )}
+              </div>
+            )}
 
-  {!readOnly && (
-    <button type="submit" className="btn-criar" disabled={saving || deleting}>
-      {saving ? "Salvando..." : mode === "edit" ? "Salvar ficha" : "Criar personagem"}
-    </button>
-  )}
-  <button type="button" className="btn-cancelar" onClick={onClose} disabled={deleting}>
-    {readOnly ? "Fechar" : "Cancelar"}
-  </button>
-</div>
-          
+            {!readOnly && (
+              <button type="submit" className="btn-criar" disabled={saving || deleting}>
+                {saving ? "Salvando..." : mode === "edit" ? "Salvar ficha" : "Criar personagem"}
+              </button>
+            )}
+            <button type="button" className="btn-cancelar" onClick={onClose} disabled={deleting}>
+              {readOnly ? "Fechar" : "Cancelar"}
+            </button>
+          </div>
         </form>
       </div>
     </div>
