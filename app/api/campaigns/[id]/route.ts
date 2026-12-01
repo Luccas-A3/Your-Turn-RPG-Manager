@@ -129,6 +129,14 @@ export async function GET(
 
   const { id: campaignId } = await context.params;
 
+  const { rows: sessionRows } = await pool.query(
+  `SELECT id, date, notes
+   FROM campaign_sessions
+   WHERE campaign_id = $1
+   ORDER BY date ASC NULLS LAST, created_at ASC`,
+  [campaignId]
+);
+
   try {
     const { rows: memberRows } = await pool.query<{ role: string }>(
       `SELECT role
@@ -188,6 +196,7 @@ const { rows: characters } = await pool.query(
     const camp = campRows[0];
     return NextResponse.json({
       id: camp.id,
+      sessions: sessionRows,
       name: camp.name,
       system: camp.system,
       description: camp.description,

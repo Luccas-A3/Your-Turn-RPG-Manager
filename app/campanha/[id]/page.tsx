@@ -404,11 +404,124 @@ function CampaignContent() {
     }
   }
 
+  const activeMembers = members.filter((m) => m.status === "accepted");
+  const pendingInvites = members.filter((m) => m.status === "pending");
+
+  function renderMemberCard(m: MemberItem) {
+    return (
+      <div
+        key={m.id}
+        className="item-card"
+        style={{
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "16px",
+          padding: "14px 18px",
+          marginBottom: 0,
+        }}
+      >
+        <div
+          className="item-info"
+          style={{
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: "16px",
+            textAlign: "left",
+            minWidth: 0,
+            flex: 1,
+          }}
+        >
+          <UserAvatar
+            name={m.name}
+            email={m.email}
+            image={m.image}
+            size={54}
+          />
+          <div style={{ minWidth: 0 }}>
+            <h3
+              className="item-title"
+              style={{
+                fontSize: "1.02rem",
+                lineHeight: 1.3,
+                marginBottom: "3px",
+              }}
+            >
+              {m.name || m.email}{" "}
+              <span
+                style={{
+                  fontSize: "0.78rem",
+                  fontWeight: 600,
+                  marginLeft: "6px",
+                  color: m.role === "master" ? "#F5A623" : "#b39ddb",
+                }}
+              >
+                ({m.role === "master" ? "Mestre" : "Player"})
+              </span>
+            </h3>
+            <p
+              className="item-sub"
+              style={{
+                fontSize: "0.9rem",
+                lineHeight: 1.35,
+                marginBottom: "2px",
+              }}
+            >
+              {m.email}
+            </p>
+            <p
+              className="item-sub2"
+              style={{
+                fontSize: "0.86rem",
+                lineHeight: 1.35,
+                color: m.status === "pending" ? "#F5A623" : undefined,
+              }}
+            >
+              {m.status === "pending"
+                ? "Convite pendente"
+                : "Participando da campanha"}
+            </p>
+          </div>
+        </div>
+
+        {isMaster && m.role !== "master" && (
+          <button
+            type="button"
+            className="item-delete"
+            onClick={() => removerMembro(m.id)}
+            title={
+              m.status === "pending" ? "Cancelar convite" : "Remover jogador"
+            }
+            style={{ flexShrink: 0 }}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="3 6 5 6 21 6" />
+              <path d="M19 6l-1 14H6L5 6" />
+              <path d="M10 11v6" />
+              <path d="M14 11v6" />
+            </svg>
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <>
       <NavbarWithSidebar onAcceptedCampaignInvite={loadCampaign} />
 
-      {/* ── HERO DE CAPA DA CAMPANHA (ACIMA DA LINHA DE DIVISÃO) ── */}
       {/* ── HERO DE CAPA DA CAMPANHA (ACIMA DA LINHA DE DIVISÃO) ── */}
       <section
         className="campaign-hero-banner"
@@ -418,7 +531,7 @@ function CampaignContent() {
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          backgroundColor: "#181818",
+          backgroundColor: "#1a1a1a",
           overflow: "hidden",
         }}
       >
@@ -1207,123 +1320,67 @@ function CampaignContent() {
             </div>
           )}
 
-          {/* Lista de membros e convites da campanha */}
+          {/* Lista de membros na campanha e convites pendentes */}
           <div
             style={{
               display: "flex",
               flexDirection: "column",
-              gap: "12px",
-              marginTop: "14px",
+              gap: "20px",
+              marginTop: "16px",
             }}
           >
-            {members.map((m) => (
-              <div
-                key={m.id}
-                className="item-card"
-                style={{
-                  display: "flex",
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "16px",
-                  padding: "14px 18px",
-                  marginBottom: 0,
-                }}
+            <div>
+              <h3
+                className="section-title"
+                style={{ fontSize: "1rem", marginBottom: "10px" }}
               >
-                <div
-                  className="item-info"
+                Na Campanha ({activeMembers.length})
+              </h3>
+              {activeMembers.length === 0 ? (
+                <p
                   style={{
-                    display: "flex",
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: "16px",
-                    textAlign: "left",
-                    minWidth: 0,
-                    flex: 1,
+                    fontSize: "0.85rem",
+                    color: "var(--text-muted)",
                   }}
                 >
-                  <UserAvatar
-                    name={m.name}
-                    email={m.email}
-                    image={m.image}
-                    size={54}
-                  />
-                  <div style={{ minWidth: 0 }}>
-                    <h3
-                      className="item-title"
-                      style={{
-                        fontSize: "1.02rem",
-                        lineHeight: 1.3,
-                        marginBottom: "3px",
-                      }}
-                    >
-                      {m.name || m.email}{" "}
-                      <span
-                        style={{
-                          fontSize: "0.78rem",
-                          fontWeight: 600,
-                          marginLeft: "6px",
-                          color: m.role === "master" ? "#F5A623" : "#b39ddb",
-                        }}
-                      >
-                        ({m.role === "master" ? "Mestre" : "Player"})
-                      </span>
-                    </h3>
-                    <p
-                      className="item-sub"
-                      style={{
-                        fontSize: "0.9rem",
-                        lineHeight: 1.35,
-                        marginBottom: "2px",
-                      }}
-                    >
-                      {m.email}
-                    </p>
-                    <p
-                      className="item-sub2"
-                      style={{
-                        fontSize: "0.86rem",
-                        lineHeight: 1.35,
-                      }}
-                    >
-                      Status:{" "}
-                      {m.status === "accepted"
-                        ? "Aceito"
-                        : m.status === "pending"
-                          ? "Convite pendente"
-                          : "Recusado"}
-                    </p>
-                  </div>
+                  Nenhum membro na campanha ainda.
+                </p>
+              ) : (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "12px",
+                  }}
+                >
+                  {activeMembers.map(renderMemberCard)}
                 </div>
+              )}
+            </div>
 
-                {isMaster && m.role !== "master" && (
-                  <button
-                    type="button"
-                    className="item-delete"
-                    onClick={() => removerMembro(m.id)}
-                    title="Remover jogador ou cancelar convite"
-                    style={{ flexShrink: 0 }}
-                  >
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <polyline points="3 6 5 6 21 6" />
-                      <path d="M19 6l-1 14H6L5 6" />
-                      <path d="M10 11v6" />
-                      <path d="M14 11v6" />
-                    </svg>
-                  </button>
-                )}
+            {pendingInvites.length > 0 && (
+              <div>
+                <h3
+                  className="section-title"
+                  style={{
+                    fontSize: "1rem",
+                    marginBottom: "10px",
+                    color: "#F5A623",
+                  }}
+                >
+                  Convites Pendentes ({pendingInvites.length})
+                </h3>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "12px",
+                  }}
+                >
+                  {pendingInvites.map(renderMemberCard)}
+                </div>
               </div>
-            ))}
+            )}
           </div>
         </div>
 
