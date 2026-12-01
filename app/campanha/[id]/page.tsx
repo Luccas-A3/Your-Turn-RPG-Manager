@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { NavbarWithSidebar } from "@/components/NavbarWithSidebar";
 import { UserAvatar } from "@/components/avatar";
-import { authClient} from "@/lib/auth-client"
-import { CampaignChatTab} from "@/components/CampaignChatTab"
-import { DiceRollerTab} from "@/components/DiceRollerTab"
+import { authClient } from "@/lib/auth-client";
+import { CampaignChatTab } from "@/components/CampaignChatTab";
+import { DiceRollerTab } from "@/components/DiceRollerTab";
 import {
   CharacterSheetModal,
   CharacterRecord,
@@ -43,6 +43,7 @@ interface CampaignDetail {
   name: string;
   system?: string | null;
   description?: string | null;
+  coverImage?: string | null;
   role: "master" | "player";
   characters: CharacterRecord[];
   sessions: SessionItem[];
@@ -62,14 +63,14 @@ function CampaignContent() {
   const params = useParams<{ id: string }>();
   const campaignId = params?.id;
   const router = useRouter();
-  const { data: sessionData } = authClient.useSession(); 
+  const { data: sessionData } = authClient.useSession();
 
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null);
   const [members, setMembers] = useState<MemberItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<
     "personagens" | "sessoes" | "jogadores" | "chat" | "dados" | "configuracoes"
-  >("personagens")
+  >("personagens");
 
   // Busca e convite de jogadores (Mestre)
   const [searchQuery, setSearchQuery] = useState("");
@@ -129,6 +130,7 @@ function CampaignContent() {
       setEditCampDescription(data.description || "");
       setCampaign({
         ...data,
+        coverImage: data.coverImage ?? data.cover_image ?? null,
         role: data.role === "master" ? "master" : "player",
         characters: data.characters || [],
         sessions: data.sessions || [],
@@ -234,31 +236,31 @@ function CampaignContent() {
   }
 
   async function deletarPersonagem(characterId: string) {
-  if (!campaignId) return;
-  const confirmed = window.confirm(
-    "Tem certeza de que deseja excluir este personagem? Essa ação não pode ser desfeita."
-  );
-  if (!confirmed) return;
-
-  const res = await fetch(
-    `/api/campaigns/${campaignId}/characters/${characterId}`,
-    { method: "DELETE" }
-  );
-  if (res.ok) {
-    setCampaign((prev) =>
-      prev
-        ? {
-            ...prev,
-            characters: prev.characters.filter((c) => c.id !== characterId),
-          }
-        : prev
+    if (!campaignId) return;
+    const confirmed = window.confirm(
+      "Tem certeza de que deseja excluir este personagem? Essa ação não pode ser desfeita."
     );
-    if (selectedCharacter?.id === characterId) {
-      setSelectedCharacter(null);
-      setCharModalOpen(false);
+    if (!confirmed) return;
+
+    const res = await fetch(
+      `/api/campaigns/${campaignId}/characters/${characterId}`,
+      { method: "DELETE" }
+    );
+    if (res.ok) {
+      setCampaign((prev) =>
+        prev
+          ? {
+              ...prev,
+              characters: prev.characters.filter((c) => c.id !== characterId),
+            }
+          : prev
+      );
+      if (selectedCharacter?.id === characterId) {
+        setSelectedCharacter(null);
+        setCharModalOpen(false);
+      }
     }
   }
-}
 
   async function adicionarSessao(e: FormEvent) {
     e.preventDefault();
@@ -406,36 +408,100 @@ function CampaignContent() {
     <>
       <NavbarWithSidebar onAcceptedCampaignInvite={loadCampaign} />
 
-      <main className="content">
-        <Link href="/dashboard" className="btn-voltar">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <line x1="19" y1="12" x2="5" y2="12" />
-            <polyline points="12 19 5 12 12 5" />
-          </svg>
-          Voltar
-        </Link>
+      {/* ── HERO DE CAPA DA CAMPANHA (ACIMA DA LINHA DE DIVISÃO) ── */}
+      {/* ── HERO DE CAPA DA CAMPANHA (ACIMA DA LINHA DE DIVISÃO) ── */}
+      <section
+        className="campaign-hero-banner"
+        style={{
+          position: "relative",
+          minHeight: "370px",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          backgroundColor: "#181818",
+          overflow: "hidden",
+        }}
+      >
+        {/* Imagem de capa: opaca em cima e gradualmente transparente embaixo */}
+        {campaign?.coverImage && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              backgroundImage: `url(${campaign.coverImage})`,
+              backgroundSize: "cover",
+              backgroundPosition: "center 32%",
+              WebkitMaskImage:
+                "linear-gradient(180deg, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.85) 38%, rgba(0, 0, 0, 0.35) 72%, rgba(0, 0, 0, 0) 100%)",
+              maskImage:
+                "linear-gradient(180deg, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.85) 38%, rgba(0, 0, 0, 0.35) 72%, rgba(0, 0, 0, 0) 100%)",
+              pointerEvents: "none",
+            }}
+          />
+        )}
 
-        {/* Banner da campanha */}
-        <div className="camp-banner">
+        {/* Vinheta suave apenas no topo p/ legibilidade dos textos, zerando embaixo */}
+        <div
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(180deg, rgba(16, 16, 18, 0.52) 0%, rgba(18, 18, 20, 0.22) 55%, rgba(26, 26, 26, 0) 100%)",
+            pointerEvents: "none",
+          }}
+        />
+
+        {/* Conteúdo sobre a imagem: Voltar + Título, Badge, Sistema e Descrição */}
+        <div
+          style={{
+            position: "relative",
+            zIndex: 1,
+            maxWidth: "1120px",
+            width: "100%",
+            margin: "0 auto",
+            padding: "24px 24px 18px",
+          }}
+        >
+          <Link
+            href="/dashboard"
+            className="btn-voltar"
+            style={{ marginBottom: "14px" }}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <line x1="19" y1="12" x2="5" y2="12" />
+              <polyline points="12 19 5 12 12 5" />
+            </svg>
+            Voltar
+          </Link>
+
           <div
             style={{
               display: "flex",
               alignItems: "center",
-              gap: "10px",
+              gap: "12px",
               flexWrap: "wrap",
             }}
           >
-            <h1 className="camp-name" id="camp-name-display">
+            <h1
+              className="camp-name"
+              id="camp-name-display"
+              style={{
+                margin: 0,
+                textShadow: "0 2px 14px rgba(0, 0, 0, 0.85)",
+              }}
+            >
               {loading ? "Carregando..." : campaign?.name || "—"}
             </h1>
             {campaign && (
@@ -446,13 +512,13 @@ function CampaignContent() {
                   padding: "3px 10px",
                   borderRadius: "999px",
                   background: isMaster
-                    ? "rgba(245, 166, 35, 0.16)"
-                    : "rgba(124, 77, 255, 0.2)",
-                  color: isMaster ? "#F5A623" : "#b39ddb",
+                    ? "rgba(245, 166, 35, 0.18)"
+                    : "rgba(124, 77, 255, 0.24)",
+                  color: isMaster ? "#F5A623" : "#d1c4e9",
                   border: `1px solid ${
                     isMaster
-                      ? "rgba(245, 166, 35, 0.4)"
-                      : "rgba(124, 77, 255, 0.45)"
+                      ? "rgba(245, 166, 35, 0.45)"
+                      : "rgba(124, 77, 255, 0.5)"
                   }`,
                 }}
               >
@@ -460,65 +526,99 @@ function CampaignContent() {
               </span>
             )}
           </div>
-          <p className="camp-system" id="camp-system-display">
-            {campaign?.system || ""}
-          </p>
-          <p className="camp-desc" id="camp-desc-display">
-            {campaign?.description || ""}
-          </p>
-        </div>
 
-        {/* Abas */}
-        <div className="tabs">
-          <button
-            type="button"
-            className={`tab ${activeTab === "personagens" ? "active" : ""}`}
-            onClick={() => setActiveTab("personagens")}
-          >
-            Personagens
-          </button>
-          <button
-            type="button"
-            className={`tab ${activeTab === "sessoes" ? "active" : ""}`}
-            onClick={() => setActiveTab("sessoes")}
-          >
-            Sessões
-          </button>
-          <button
-            type="button"
-            className={`tab ${activeTab === "jogadores" ? "active" : ""}`}
-            onClick={() => setActiveTab("jogadores")}
-          >
-            Jogadores
-          </button>
-                  <button
-          type="button"
-          className={`tab ${activeTab === "chat" ? "active" : ""}`}
-          onClick={() => setActiveTab("chat")}
-        >
-          Chat
-        </button>
-        <button
-          type="button"
-          className={`tab ${activeTab === "dados" ? "active" : ""}`}
-          onClick={() => setActiveTab("dados")}
-        >
-          Dados
-        </button>
-          {isMaster && (
-            <button
-              type="button"
-              className={`tab ${activeTab === "configuracoes" ? "active" : ""}`}
-              onClick={() => {
-                setSettingsFeedback("");
-                setActiveTab("configuracoes");
+          {campaign?.system && (
+            <p
+              className="camp-system"
+              id="camp-system-display"
+              style={{
+                marginTop: "6px",
+                textShadow: "0 1px 10px rgba(0, 0, 0, 0.9)",
               }}
             >
-              Configurações
-            </button>
+              {campaign.system}
+            </p>
+          )}
+
+          {campaign?.description && (
+            <p
+              className="camp-desc"
+              id="camp-desc-display"
+              style={{
+                marginTop: "8px",
+                maxWidth: "760px",
+                textShadow: "0 1px 12px rgba(0, 0, 0, 0.92)",
+              }}
+            >
+              {campaign.description}
+            </p>
           )}
         </div>
 
+        {/* Abas posicionadas no final da transição */}
+        <div
+          style={{
+            position: "relative",
+            zIndex: 1,
+            maxWidth: "1120px",
+            width: "100%",
+            margin: "0 auto",
+            padding: "0 24px",
+          }}
+        >
+          <div className="tabs" style={{ marginBottom: 0 }}>
+            <button
+              type="button"
+              className={`tab ${activeTab === "personagens" ? "active" : ""}`}
+              onClick={() => setActiveTab("personagens")}
+            >
+              Personagens
+            </button>
+            <button
+              type="button"
+              className={`tab ${activeTab === "sessoes" ? "active" : ""}`}
+              onClick={() => setActiveTab("sessoes")}
+            >
+              Sessões
+            </button>
+            <button
+              type="button"
+              className={`tab ${activeTab === "jogadores" ? "active" : ""}`}
+              onClick={() => setActiveTab("jogadores")}
+            >
+              Jogadores
+            </button>
+            <button
+              type="button"
+              className={`tab ${activeTab === "chat" ? "active" : ""}`}
+              onClick={() => setActiveTab("chat")}
+            >
+              Chat
+            </button>
+            <button
+              type="button"
+              className={`tab ${activeTab === "dados" ? "active" : ""}`}
+              onClick={() => setActiveTab("dados")}
+            >
+              Dados
+            </button>
+            {isMaster && (
+              <button
+                type="button"
+                className={`tab ${activeTab === "configuracoes" ? "active" : ""}`}
+                onClick={() => {
+                  setSettingsFeedback("");
+                  setActiveTab("configuracoes");
+                }}
+              >
+                Configurações
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <main className="content" style={{ paddingTop: "24px" }}>
         {/* ── ABA PERSONAGENS ── */}
         <div
           className={`tab-panel ${activeTab === "personagens" ? "" : "hidden"}`}
@@ -1226,7 +1326,8 @@ function CampaignContent() {
             ))}
           </div>
         </div>
-                {/* ── ABA CHAT AO VIVO ── */}
+
+        {/* ── ABA CHAT AO VIVO ── */}
         <div
           className={`tab-panel ${activeTab === "chat" ? "" : "hidden"}`}
           id="panel-chat"
@@ -1392,16 +1493,16 @@ function CampaignContent() {
 
       {/* Modal Ficha de Personagem (D&D + Inventário + Arte) */}
       <CharacterSheetModal
-  open={charModalOpen}
-  mode={charModalMode}
-  initialCharacter={selectedCharacter}
-  campaignId={campaignId || ""}
-  onClose={() => setCharModalOpen(false)}
-  onDelete={deletarPersonagem}
-  onSaved={async () => {
-    await loadCampaign();
-  }}
-/>
+        open={charModalOpen}
+        mode={charModalMode}
+        initialCharacter={selectedCharacter}
+        campaignId={campaignId || ""}
+        onClose={() => setCharModalOpen(false)}
+        onDelete={deletarPersonagem}
+        onSaved={async () => {
+          await loadCampaign();
+        }}
+      />
 
       {/* Modal editar sessão */}
       {isMaster && (
