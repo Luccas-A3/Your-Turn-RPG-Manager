@@ -47,26 +47,29 @@ export async function POST(
     const sheetData = normalizeSheetData(body?.sheetData);
 
     const { rows } = await pool.query(
-      `INSERT INTO characters (campaign_id, name, player, char_class, level, sheet_data)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb)
-       RETURNING id, name, player, char_class AS "charClass", level, sheet_data`,
-      [campaignId, name, player, charClass, level, JSON.stringify(sheetData)]
-    );
+  `INSERT INTO characters (campaign_id, created_by, name, player, char_class, level, sheet_data)
+   VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+   RETURNING id, created_by AS "createdBy", name, player, char_class AS "charClass", level, sheet_data, portrait_url AS "portraitUrl"`,
+  [campaignId, user.id, name, player, charClass, level, JSON.stringify(sheetData)]
+);
 
-    const created = rows[0];
-    return NextResponse.json(
-      {
-        character: {
-          id: created.id,
-          name: created.name,
-          player: created.player,
-          charClass: created.charClass,
-          level: created.level,
-          sheetData: normalizeSheetData(created.sheet_data),
-        },
-      },
-      { status: 201 }
-    );
+const created = rows[0];
+return NextResponse.json(
+  {
+    character: {
+      id: created.id,
+      createdBy: created.createdBy,
+      canEdit: true,
+      name: created.name,
+      player: created.player,
+      charClass: created.charClass,
+      level: created.level,
+      portraitUrl: created.portraitUrl ?? null,
+      sheetData: normalizeSheetData(created.sheet_data),
+    },
+  },
+  { status: 201 }
+);
   } catch (err) {
     console.error("Erro em POST /api/campaigns/[id]/characters:", err);
     return NextResponse.json(

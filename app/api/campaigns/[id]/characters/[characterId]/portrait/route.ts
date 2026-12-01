@@ -59,19 +59,35 @@ export async function POST(
     );
   }
 
-  const { rows: charRows } = await pool.query<{ portrait_url: string | null }>(
-    `SELECT portrait_url
-     FROM characters
-     WHERE id = $1 AND campaign_id = $2`,
-    [characterId, campaignId]
-  );
 
-  if (charRows.length === 0) {
-    return NextResponse.json(
-      { error: "Personagem não encontrado." },
-      { status: 404 }
-    );
-  }
+  const isMaster = memberRows[0].role === "master";
+
+const { rows: charRows } = await pool.query<{
+  created_by: string | null;
+  portrait_url: string | null;
+}>(
+  `SELECT created_by, portrait_url
+   FROM characters
+   WHERE id = $1 AND campaign_id = $2`,
+  [characterId, campaignId]
+);
+
+if (charRows.length === 0) {
+  return NextResponse.json(
+    { error: "Personagem não encontrado." },
+    { status: 404 }
+  );
+}
+
+const isOwner =
+  Boolean(charRows[0].created_by) && charRows[0].created_by === user.id;
+
+if (!isMaster && !isOwner) {
+  return NextResponse.json(
+    { error: "Apenas o criador do personagem ou o Mestre podem editar esta ficha." },
+    { status: 403 }
+  );
+}
 
   const previousPortrait = charRows[0].portrait_url ?? null;
 

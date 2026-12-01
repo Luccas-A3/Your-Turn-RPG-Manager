@@ -40,7 +40,7 @@ export async function GET(req: Request) {
   }
 
   const { rows } = await pool.query(
-    `SELECT id, name, email
+    `SELECT id, name, email, image
      FROM "user"
      WHERE id <> $1
        AND (name ILIKE $2 OR email ILIKE $2)

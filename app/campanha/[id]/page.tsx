@@ -5,6 +5,9 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { NavbarWithSidebar } from "@/components/NavbarWithSidebar";
 import { UserAvatar } from "@/components/avatar";
+import { authClient} from "@/lib/auth-client"
+import { CampaignChatTab} from "@/components/CampaignChatTab"
+import { DiceRollerTab} from "@/components/DiceRollerTab"
 import {
   CharacterSheetModal,
   CharacterRecord,
@@ -59,13 +62,14 @@ function CampaignContent() {
   const params = useParams<{ id: string }>();
   const campaignId = params?.id;
   const router = useRouter();
+  const { data: sessionData } = authClient.useSession(); 
 
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null);
   const [members, setMembers] = useState<MemberItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<
-    "personagens" | "sessoes" | "jogadores" | "configuracoes"
-  >("personagens");
+    "personagens" | "sessoes" | "jogadores" | "chat" | "dados" | "configuracoes"
+  >("personagens")
 
   // Busca e convite de jogadores (Mestre)
   const [searchQuery, setSearchQuery] = useState("");
@@ -230,22 +234,31 @@ function CampaignContent() {
   }
 
   async function deletarPersonagem(characterId: string) {
-    if (!campaignId) return;
-    const res = await fetch(
-      `/api/campaigns/${campaignId}/characters/${characterId}`,
-      { method: "DELETE" }
+  if (!campaignId) return;
+  const confirmed = window.confirm(
+    "Tem certeza de que deseja excluir este personagem? Essa ação não pode ser desfeita."
+  );
+  if (!confirmed) return;
+
+  const res = await fetch(
+    `/api/campaigns/${campaignId}/characters/${characterId}`,
+    { method: "DELETE" }
+  );
+  if (res.ok) {
+    setCampaign((prev) =>
+      prev
+        ? {
+            ...prev,
+            characters: prev.characters.filter((c) => c.id !== characterId),
+          }
+        : prev
     );
-    if (res.ok) {
-      setCampaign((prev) =>
-        prev
-          ? {
-              ...prev,
-              characters: prev.characters.filter((c) => c.id !== characterId),
-            }
-          : prev
-      );
+    if (selectedCharacter?.id === characterId) {
+      setSelectedCharacter(null);
+      setCharModalOpen(false);
     }
   }
+}
 
   async function adicionarSessao(e: FormEvent) {
     e.preventDefault();
@@ -478,6 +491,20 @@ function CampaignContent() {
           >
             Jogadores
           </button>
+                  <button
+          type="button"
+          className={`tab ${activeTab === "chat" ? "active" : ""}`}
+          onClick={() => setActiveTab("chat")}
+        >
+          Chat
+        </button>
+        <button
+          type="button"
+          className={`tab ${activeTab === "dados" ? "active" : ""}`}
+          onClick={() => setActiveTab("dados")}
+        >
+          Dados
+        </button>
           {isMaster && (
             <button
               type="button"
@@ -1199,6 +1226,25 @@ function CampaignContent() {
             ))}
           </div>
         </div>
+                {/* ── ABA CHAT AO VIVO ── */}
+        <div
+          className={`tab-panel ${activeTab === "chat" ? "" : "hidden"}`}
+          id="panel-chat"
+        >
+          <CampaignChatTab
+            campaignId={campaignId || ""}
+            currentUserId={sessionData?.user?.id}
+            active={activeTab === "chat"}
+          />
+        </div>
+
+        {/* ── ABA SIMULADOR DE DADOS ── */}
+        <div
+          className={`tab-panel ${activeTab === "dados" ? "" : "hidden"}`}
+          id="panel-dados"
+        >
+          <DiceRollerTab />
+        </div>
 
         {/* ── ABA CONFIGURAÇÕES (MESTRE) ── */}
         {isMaster && (
@@ -1346,15 +1392,16 @@ function CampaignContent() {
 
       {/* Modal Ficha de Personagem (D&D + Inventário + Arte) */}
       <CharacterSheetModal
-        open={charModalOpen}
-        mode={charModalMode}
-        initialCharacter={selectedCharacter}
-        campaignId={campaignId || ""}
-        onClose={() => setCharModalOpen(false)}
-        onSaved={async () => {
-          await loadCampaign();
-        }}
-      />
+  open={charModalOpen}
+  mode={charModalMode}
+  initialCharacter={selectedCharacter}
+  campaignId={campaignId || ""}
+  onClose={() => setCharModalOpen(false)}
+  onDelete={deletarPersonagem}
+  onSaved={async () => {
+    await loadCampaign();
+  }}
+/>
 
       {/* Modal editar sessão */}
       {isMaster && (

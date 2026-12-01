@@ -164,8 +164,10 @@ export async function GET(
       );
     }
 
+const isMaster = memberRows[0].role === "master";
+
 const { rows: characters } = await pool.query(
-  `SELECT id, name, player, char_class AS "charClass", level, sheet_data, portrait_url AS "portraitUrl"
+  `SELECT id, created_by AS "createdBy", name, player, char_class AS "charClass", level, sheet_data, portrait_url AS "portraitUrl"
    FROM characters
    WHERE campaign_id = $1
    ORDER BY created_at ASC`,
@@ -193,6 +195,8 @@ const { rows: characters } = await pool.query(
       role: memberRows[0].role === "master" ? "master" : "player",
       characters: characters.map((c) => ({
       id: c.id,
+      createdBy: c.createdBy ?? null,
+      canEdit: isMaster || (Boolean(c.createdBy) && c.createdBy === user.id),
       name: c.name,
       player: c.player,
       charClass: c.charClass,
